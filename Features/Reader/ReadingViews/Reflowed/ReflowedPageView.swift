@@ -5,16 +5,35 @@ import SwiftUI
 final class ReflowedLandingBudget {
     private var token = 0
     private var remaining = 0
+    private var top: CGFloat?
 
-    func reset(for jump: ReflowedJump) {
+    private func follow(_ jump: ReflowedJump) {
+        guard jump.token != token else { return }
         token = jump.token
         remaining = 3
+        top = nil
+    }
+
+    func finish(for jump: ReflowedJump) {
+        follow(jump)
+        remaining = 0
     }
 
     func spend(for jump: ReflowedJump) -> Bool {
-        guard jump.token == token, remaining > 0 else { return false }
+        follow(jump)
+        guard remaining > 0 else { return false }
         remaining -= 1
         return true
+    }
+
+    func seen(_ top: CGFloat, for jump: ReflowedJump) {
+        follow(jump)
+        self.top = top
+    }
+
+    func isSettled(_ jump: ReflowedJump, at line: CGFloat) -> Bool {
+        follow(jump)
+        return top.map { abs($0 - line) < 1 } ?? false
     }
 }
 
@@ -65,6 +84,7 @@ struct ReflowedPageView: View {
                 .scrollTargetLayout()
             }
             .scrollPosition($position, anchor: .top)
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .onScrollPhaseChange { _, phase in
                 if phase == .tracking || phase == .interacting {
                     model.userScrolled()
@@ -83,8 +103,8 @@ struct ReflowedPageView: View {
             VStack(spacing: 0) {
                 ReadingStyle.page
                     .ignoresSafeArea(.container, edges: .top)
-                    .frame(height: 0)
-                fade(from: .top, height: ReadingStyle.reflowedTopInset)
+                    .frame(height: ReadingStyle.chromeBand)
+                fade(from: .top, height: ReadingStyle.reflowedTopInset - ReadingStyle.chromeBand)
             }
         }
         .background(ReadingStyle.page.ignoresSafeArea())
@@ -93,9 +113,27 @@ struct ReflowedPageView: View {
         })
         .onChange(of: model.jump, initial: true) { _, jump in
             guard let jump else { return }
-            budget.reset(for: jump)
             position.scrollTo(id: jump.id, anchor: .top)
         }
+        .task(id: model.jump) {
+            guard let jump = model.jump else { return }
+            for round in 0..<40 {
+                do {
+                    try await Task.sleep(for: .milliseconds(60))
+                } catch {
+                    return
+                }
+                if jump.character != nil, model.land(jump) {
+                    budget.finish(for: jump)
+                } else if !budget.isSettled(jump, at: ReadingStyle.reflowedTopInset) {
+                    position.scrollTo(id: jump.id, anchor: nudged(round))
+                }
+            }
+        }
+    }
+
+    private func nudged(_ round: Int) -> UnitPoint {
+        UnitPoint(x: 0.5, y: 0.0001 * CGFloat(round % 2 + 1))
     }
 
     private func moved(_ id: String, to edge: ReflowedItemEdge) {
@@ -103,8 +141,9 @@ struct ReflowedPageView: View {
             model.visibleItemChanged(id)
         }
         guard let top = edge.targetTop, let jump = model.jump, jump.id == id else { return }
+        budget.seen(top, for: jump)
         guard abs(top - ReadingStyle.reflowedTopInset) >= 1, budget.spend(for: jump) else { return }
-        position.scrollTo(id: id, anchor: UnitPoint(x: 0.5, y: 0.0001 * CGFloat(jump.token % 2 + 1)))
+        position.scrollTo(id: id, anchor: nudged(jump.token))
     }
 
     private func fade(from edge: UnitPoint, height: CGFloat) -> some View {

@@ -48,7 +48,10 @@ struct ReaderJumpBackPill: View {
 }
 
 struct ReaderToolbar: View {
+    let outlineEnabled: Bool
+    let figuresEnabled: Bool
     let onLibrary: () -> Void
+    let onOutline: () -> Void
     let onBookmark: () -> Void
     let onHighlights: () -> Void
     let onFigures: () -> Void
@@ -57,9 +60,14 @@ struct ReaderToolbar: View {
     var body: some View {
         HStack(spacing: 0) {
             item("book", "Library", onLibrary)
-            item("bookmark", "Bookmark", onBookmark)
+            item("list.bullet", "Outline", onOutline)
+                .disabled(!outlineEnabled)
+                .opacity(outlineEnabled ? 1 : 0.4)
+            item("bookmark", "Go to bookmark", onBookmark)
             item("highlighter", "Highlights", onHighlights)
             item("photo", "Figures", onFigures)
+                .disabled(!figuresEnabled)
+                .opacity(figuresEnabled ? 1 : 0.4)
             item("textformat.size", "Reading", onReading)
         }
         .padding(8)

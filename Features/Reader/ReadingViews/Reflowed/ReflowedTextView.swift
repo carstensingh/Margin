@@ -71,6 +71,55 @@ final class ReflowedMarkTextView: UITextView {
         return found.isEmpty ? nil : found
     }
 
+    var itemID: String?
+
+    private var enclosing: UIScrollView? {
+        var view = superview
+        while let current = view {
+            if let scroll = current as? UIScrollView { return scroll }
+            view = current.superview
+        }
+        return nil
+    }
+
+    var travel: (offset: CGFloat, screen: CGFloat)? {
+        guard window != nil, let scroll = enclosing else { return nil }
+        return (scroll.contentOffset.y, scroll.bounds.height)
+    }
+
+    func topCharacter() -> Int? {
+        guard window != nil, let scroll = enclosing else { return nil }
+        let line = convert(CGPoint(x: 0, y: scroll.contentOffset.y + scroll.adjustedContentInset.top), from: scroll).y
+        guard line > 2 else { return 0 }
+        guard line < bounds.height, let position = closestPosition(to: CGPoint(x: 1, y: line + 2)) else { return nil }
+        return offset(from: beginningOfDocument, to: position)
+    }
+
+    func scrollEnclosing(to character: Int) -> Bool {
+        guard window != nil, let scroll = enclosing, character < textStorage.length else { return false }
+        guard let line = lineRects(for: NSRange(location: character, length: 1)).first else { return false }
+        let inset = scroll.adjustedContentInset
+        let wanted = convert(line.origin, to: scroll).y - inset.top
+        let limit = max(scroll.contentSize.height - scroll.bounds.height + inset.bottom, -inset.top)
+        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: min(wanted, limit)), animated: false)
+        return true
+    }
+
+    override var accessibilityLabel: String? {
+        get { text }
+        set {}
+    }
+
+    override var accessibilityValue: String? {
+        get {
+            let source = (text ?? "") as NSString
+            let spoken = marks.filter { NSMaxRange($0.range) <= source.length }
+                .map { "\($0.color.rawValue.capitalized) highlight: \(source.substring(with: $0.range))" }
+            return spoken.isEmpty ? nil : spoken.joined(separator: ". ")
+        }
+        set {}
+    }
+
     private func drawMarks() {
         markLayers.forEach { $0.removeFromSuperlayer() }
         markLayers = []
@@ -108,6 +157,7 @@ struct ReflowedTextView: UIViewRepresentable {
     let onSelect: (NSRange?, CGRect) -> Void
     let onLink: (URL) -> Void
     let onMark: (HighlightID) -> Void
+    var onAttach: (ReflowedMarkTextView) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -129,18 +179,23 @@ struct ReflowedTextView: UIViewRepresentable {
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
         tap.delegate = context.coordinator
         view.addGestureRecognizer(tap)
+        view.isAccessibilityElement = true
+        view.accessibilityTraits = .staticText
+        onAttach(view)
         return view
     }
 
     func updateUIView(_ view: ReflowedMarkTextView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
+        onAttach(view)
         if !view.attributedText.isEqual(to: text) {
             view.attributedText = text
         }
         view.marks = marks
-        if coordinator.wasActive, !isActive, view.selectedRange.length > 0 {
-            view.selectedTextRange = nil
+        if coordinator.wasActive, !isActive {
+            if view.selectedRange.length > 0 { view.selectedTextRange = nil }
+            if view.isFirstResponder { view.resignFirstResponder() }
         }
         coordinator.wasActive = isActive
         if coordinator.refresh != refresh {

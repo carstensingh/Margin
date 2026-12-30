@@ -8,10 +8,14 @@ enum ReflowedParagraphText {
         raised: [Range<String.Index>],
         scripts: [ScriptRun],
         scale: CGFloat,
-        line: CGFloat
+        line: CGFloat,
+        size base: CGFloat = ReadingStyle.bodySize,
+        style textStyle: UIFont.TextStyle = .body,
+        color: UIColor = UIColor(ReadingStyle.inkPrimary),
+        face: ReadingFace = .charter
     ) -> NSAttributedString {
-        let font = ReadingStyle.uiBody(scale: scale)
-        let small = ReadingStyle.uiBody(scale: scale * ReadingStyle.scriptScale)
+        let font = ReadingStyle.uiFont(size: base, scale: scale, style: textStyle, face: face)
+        let small = ReadingStyle.uiFont(size: base, scale: scale * ReadingStyle.scriptScale, style: textStyle, face: face)
         let style = NSMutableParagraphStyle()
         style.minimumLineHeight = line
         style.maximumLineHeight = line
@@ -19,7 +23,7 @@ enum ReflowedParagraphText {
         let accent = UIColor(ReadingStyle.accent)
         let result = NSMutableAttributedString(string: text, attributes: [
             .font: font,
-            .foregroundColor: UIColor(ReadingStyle.inkPrimary),
+            .foregroundColor: color,
             .paragraphStyle: style,
             .baselineOffset: lift
         ])
@@ -31,7 +35,7 @@ enum ReflowedParagraphText {
                 .underlineColor: accent.withAlphaComponent(0.5)
             ], range: NSRange(link.range, in: text))
         }
-        let size = ReadingStyle.bodySize * scale
+        let size = base * scale
         for range in raised {
             result.addAttributes([.font: small, .baselineOffset: lift + size * ReadingStyle.superscriptRise], range: NSRange(range, in: text))
         }

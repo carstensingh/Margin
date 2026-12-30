@@ -1,4 +1,5 @@
 // View model of the reader: opens a paper, swaps reading strategies, keeps position, bookmark and jumps.
+import CoreGraphics
 import Foundation
 import Observation
 import OSLog
@@ -18,6 +19,12 @@ final class ReaderViewModel {
     private(set) var bookmark: BookmarkSnapshot?
     private(set) var bookmarkSection: String?
     private(set) var failure: UserMessage?
+    private(set) var notice: UserMessage?
+    private(set) var popup: ReferencePopup?
+    private(set) var outlineEnabled = false
+    var showsOutline = false
+    private(set) var figureEntries: [FigureEntry] = []
+    var showsFigures = false
     private(set) var returnStack = ReadingPositionCaretaker()
     var showsControls = false
     var showsHighlights = false
@@ -35,15 +42,18 @@ final class ReaderViewModel {
     @ObservationIgnored private let sections: any BookmarkSectionFinding
     @ObservationIgnored private let preferences: any ReaderPreferenceStoring
     @ObservationIgnored private let lastPositions: any LastPositionStoring
-    @ObservationIgnored private let highlights: (any HighlightRepository)?
-    @ObservationIgnored private let highlightSections: (any HighlightSectionFinding)?
+    @ObservationIgnored private let highlights: any HighlightRepository
+    @ObservationIgnored private let highlightSections: any HighlightSectionFinding
     @ObservationIgnored private let colors: any HighlightColorRemembering
     @ObservationIgnored private let startAnchor: TextAnchor?
+    @ObservationIgnored private let references: ReferenceResolver?
+    @ObservationIgnored private let outline: OutlineCoordinator?
     @ObservationIgnored private let copy: @MainActor (String) -> Void
     @ObservationIgnored private let close: @MainActor () -> Void
     @ObservationIgnored private var strategy: (any ReadingViewStrategy)?
     @ObservationIgnored private var paper: PaperHandle?
     @ObservationIgnored private var opened = false
+    @ObservationIgnored private var atBookmark = false
     @ObservationIgnored private let logger = Logger(subsystem: "com.carstensingh.margin", category: "reader")
 
     init(
@@ -57,11 +67,13 @@ final class ReaderViewModel {
         preferences: any ReaderPreferenceStoring,
         lastPositions: any LastPositionStoring,
         appearance: ReadingAppearance,
-        highlights: (any HighlightRepository)? = nil,
-        highlightSections: (any HighlightSectionFinding)? = nil,
+        highlights: any HighlightRepository,
+        highlightSections: any HighlightSectionFinding,
         colors: any HighlightColorRemembering = DefaultsHighlightColorMemory(),
         highlighting: ReadingHighlights = ReadingHighlights(),
         startAnchor: TextAnchor? = nil,
+        references: ReferenceResolver? = nil,
+        outline: OutlineCoordinator? = nil,
         copy: @escaping @MainActor (String) -> Void = { _ in },
         close: @escaping @MainActor () -> Void
     ) {
@@ -70,6 +82,8 @@ final class ReaderViewModel {
         self.colors = colors
         self.highlighting = highlighting
         self.startAnchor = startAnchor
+        self.references = references
+        self.outline = outline
         self.copy = copy
         self.paperID = paperID
         self.papers = papers
@@ -81,10 +95,17 @@ final class ReaderViewModel {
         self.preferences = preferences
         self.lastPositions = lastPositions
         appearance.textSize = preferences.textSize.points ?? ReadingAppearance.baseSize
+        appearance.face = preferences.readingFont.face
         self.appearance = appearance
         self.close = close
         highlighting.onTap = { [weak self] id in
             self?.openNote(id)
+        }
+        highlighting.onLeftLanding = { [weak self] in
+            self?.leftLanding()
+        }
+        highlighting.onCrop = { [weak self] crop in
+            self?.cropTapped(crop)
         }
     }
 
@@ -131,14 +152,29 @@ final class ReaderViewModel {
             let handle = PaperHandle(id: paperID, fileURL: url, pageCount: count)
             paper = handle
             bookmark = try await bookmarks.bookmark(for: paperID)
-            mode = snapshot.preferredReadingMode
+            mode = snapshot.lastOpened == nil ? preferences.defaultView : snapshot.preferredReadingMode
             show(startPosition(pageCount: count))
+            if mode != snapshot.preferredReadingMode {
+                await persist(mode)
+            }
             await reloadHighlights()
-            try await papers.update(paperID, .lastOpened(.now))
+            await markOpened()
             await refreshSection()
+            async let figures: Void = listFigures(in: handle)
+            if let outline {
+                outlineEnabled = !(await outline.entries(for: handle)).isEmpty
+            }
+            await figures
         } catch {
             logger.error("Reader could not open paper: \(error)")
             failure = UserMessage(title: "This paper can't be opened", detail: nil)
+        }
+    }
+
+    private func listFigures(in handle: PaperHandle) async {
+        guard let references else { return }
+        figureEntries = await references.entries(in: handle) { [weak self] found in
+            self?.figureEntries = found
         }
     }
 
@@ -151,6 +187,94 @@ final class ReaderViewModel {
         close()
     }
 
+    func dismissNotice() {
+        notice = nil
+    }
+
+    func mentionTapped(_ mention: ReferenceMention) async {
+        guard let references, let paper else { return }
+        popup = await references.popup(for: mention, in: DocumentHandle(paperID: paper.id, fileURL: paper.fileURL))
+    }
+
+    func cropTapped(_ crop: ReadingCrop) {
+        guard let shown = references?.popup(for: crop) else { return }
+        highlighting.clearSelection()
+        popup = shown
+    }
+
+    var figuresEnabled: Bool {
+        !figureEntries.isEmpty
+    }
+
+    func showFigures() {
+        guard figuresEnabled else { return }
+        highlighting.clearSelection()
+        showsFigures = true
+    }
+
+    func openFigure(_ entry: FigureEntry) {
+        showsFigures = false
+        var shown = entry.popup
+        shown.id = UUID()
+        popup = shown
+    }
+
+    func thumbnail(of entry: FigureEntry) async -> CGImage? {
+        guard let references, let paper else { return nil }
+        return await references.thumbnail(for: entry.popup, of: paper.fileURL)
+    }
+
+    func popupImage() async -> CGImage? {
+        guard let references, let paper, let popup else { return nil }
+        return await references.image(for: popup, of: paper.fileURL)
+    }
+
+    func closePopup() {
+        popup = nil
+    }
+
+    func goToReference() {
+        guard let shown = popup else { return }
+        popup = nil
+        highlighting.pendingFocus = shown.bounds.map { PageRect(pageIndex: shown.pageIndex, rect: $0) }
+        detour(to: ReadingPosition(pageIndex: shown.pageIndex, anchor: nil, mode: mode))
+    }
+
+    var readingFace: ReadingFace {
+        appearance.face
+    }
+
+    func outlineSheet() -> OutlineSheet? {
+        guard let outline, let paper else { return nil }
+        return outline.makeSheet(paper: paper, currentAnchor: position.anchor) { [weak self] anchor in
+            self?.jump(toSection: anchor)
+        }
+    }
+
+    func jump(toSection anchor: TextAnchor) {
+        showsOutline = false
+        let target = anchor.quoted.isEmpty ? nil : anchor
+        detour(to: ReadingPosition(pageIndex: anchor.pageIndex, anchor: target, mode: mode))
+    }
+
+    private func markOpened() async {
+        do {
+            try await papers.update(paperID, .lastOpened(.now))
+        } catch {
+            logger.error("Last opened date could not be saved: \(error)")
+        }
+    }
+
+    private func leftLanding() {
+        guard atBookmark, let bookmark else { return }
+        atBookmark = false
+        returnStack.save(BookmarkPlacement.position(of: bookmark, mode: mode))
+    }
+
+    private func isBookmark(_ target: ReadingPosition) -> Bool {
+        bookmark.map { BookmarkPlacement.position(of: $0, mode: target.mode) == target } ?? false
+    }
+
     func switchMode(to target: ReadingMode) {
         guard target != mode, paper != nil else { return }
         show(ReadingPosition(pageIndex: position.pageIndex, anchor: position.anchor, mode: target))
@@ -161,19 +285,30 @@ final class ReaderViewModel {
         do {
             _ = try await bookmarks.place(BookmarkPlacement.draft(for: position), for: paperID)
             bookmark = try await bookmarks.bookmark(for: paperID)
+            atBookmark = true
+            highlighting.landings += 1
             await refreshSection()
         } catch {
             logger.error("Bookmark could not be placed: \(error)")
-            failure = UserMessage(title: "Bookmark can't be saved", detail: nil)
+            notice = UserMessage(title: "Bookmark can't be saved", detail: nil)
         }
     }
 
     func jumpToBookmark() {
         guard let bookmark else { return }
         let target = BookmarkPlacement.position(of: bookmark, mode: mode)
+        if returnStack.saved.last == target {
+            _ = returnStack.restore()
+        }
         guard target != position else { return }
         returnStack.save(position)
         move(to: target)
+    }
+
+    func returnToBookmark() {
+        guard let bookmark else { return }
+        returnStack.clear()
+        move(to: BookmarkPlacement.position(of: bookmark, mode: mode))
     }
 
     func detour(to target: ReadingPosition) {
@@ -229,14 +364,12 @@ final class ReaderViewModel {
     }
 
     func observeHighlights() async {
-        guard let highlights else { return }
         for await _ in highlights.changes {
             await reloadHighlights()
         }
     }
 
     func reloadHighlights() async {
-        guard let highlights else { return }
         do {
             highlighting.marks = HighlightFormatting.sorted(try await highlights.highlights(for: paperID))
         } catch {
@@ -246,16 +379,12 @@ final class ReaderViewModel {
 
     @discardableResult
     func highlightSelection(_ color: HighlightColor? = nil) async -> HighlightSnapshot? {
-        guard let anchor = highlighting.selection?.anchor else { return nil }
-        guard let highlights, let paper else {
-            failure = UserMessage(title: "Highlight can't be saved", detail: nil)
-            return nil
-        }
+        guard let anchor = highlighting.selection?.anchor, let paper else { return nil }
         let chosen = color ?? colors.lastColor
         highlighting.clearSelection()
         do {
             let document = DocumentHandle(paperID: paper.id, fileURL: paper.fileURL)
-            let section = await highlightSections?.section(for: anchor, in: document)
+            let section = await highlightSections.section(for: anchor, in: document)
             let draft = HighlightDraft(paperID: paperID, anchor: anchor, section: section, color: chosen, note: nil)
             let id = try await highlights.insert(draft)
             colors.lastColor = chosen
@@ -263,7 +392,7 @@ final class ReaderViewModel {
             return highlighting.marks.first { $0.id == id }
         } catch {
             logger.error("Highlight could not be saved: \(error)")
-            failure = UserMessage(title: "Highlight can't be saved", detail: nil)
+            notice = UserMessage(title: "Highlight can't be saved", detail: nil)
             return nil
         }
     }
@@ -280,16 +409,17 @@ final class ReaderViewModel {
     }
 
     func openNote(_ id: HighlightID) {
-        guard let highlights, let highlight = highlighting.marks.first(where: { $0.id == id }) else { return }
+        guard let highlight = highlighting.marks.first(where: { $0.id == id }) else { return }
         highlighting.clearSelection()
+        let held = position
         note = HighlightNoteViewModel(highlight: highlight, highlights: highlights, colors: colors) { [weak self] in
             self?.note = nil
+            if held.mode == self?.mode { self?.strategy?.scroll(to: held) }
             Task { await self?.reloadHighlights() }
         }
     }
 
     func showHighlights() {
-        guard let highlights else { return }
         highlighting.clearSelection()
         highlightsList = HighlightsViewModel(
             paperID: paperID,
@@ -323,6 +453,7 @@ final class ReaderViewModel {
     }
 
     private func move(to target: ReadingPosition) {
+        atBookmark = isBookmark(target)
         position = target
         strategy?.scroll(to: target)
     }
@@ -330,6 +461,7 @@ final class ReaderViewModel {
     private func show(_ target: ReadingPosition) {
         guard let paper else { return }
         highlighting.clearSelection()
+        atBookmark = isBookmark(target)
         mode = target.mode
         position = target
         let next = factory.make(target.mode)
@@ -341,7 +473,9 @@ final class ReaderViewModel {
     private var events: ReadingEvents {
         ReadingEvents(
             onSelection: { _ in },
-            onReferenceMention: { _ in },
+            onReferenceMention: { [weak self] mention in
+                Task { @MainActor in await self?.mentionTapped(mention) }
+            },
             onPositionChange: { [weak self] reported in
                 Task { @MainActor in self?.moved(to: reported) }
             },

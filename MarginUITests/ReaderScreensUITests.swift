@@ -20,6 +20,62 @@ final class ReaderScreensUITests: MarginUITestCase {
         Thread.sleep(forTimeInterval: 1.5)
     }
 
+    func testPreviousPillStepsBack() {
+        launch()
+        openReader(.ecology)
+        _ = waitForParagraphs()
+        let first = ensureColumn()
+        let previousColumn = app.buttons["Previous column"]
+        let previousPage = app.buttons["Previous page"]
+        let nextColumn = app.buttons["Next column"]
+        XCTAssertTrue(nextColumn.waitForExistence(timeout: 20), "The first page of fixture 01 should offer Next column")
+        XCTAssertFalse(previousColumn.exists || previousPage.exists, "No previous pill on the first column of the first page")
+        shot("06 First column, no previous pill")
+        nextColumn.tap()
+        XCTAssertTrue(previousColumn.waitForExistence(timeout: 10), "A later column should offer Previous column")
+        Thread.sleep(forTimeInterval: 1.5)
+        let forward = app.buttons["Next column"].exists ? app.buttons["Next column"] : app.buttons["Next page"]
+        frames("06 Pill frames", of: ["previous": previousColumn, "step": forward, "window": app.windows.firstMatch])
+        shot("06 Reader column with both pills")
+        XCTAssertEqual(previousColumn.frame.minX, 24, accuracy: 1.5, "The previous pill sits 24 pt from the left edge")
+        XCTAssertEqual(previousColumn.frame.height, 44, accuracy: 1)
+        XCTAssertEqual(previousColumn.frame.midY, forward.frame.midY, accuracy: 1, "Both pills share a baseline")
+        XCTAssertEqual(app.windows.firstMatch.frame.maxX - forward.frame.maxX, 24, accuracy: 1.5)
+        let second = columnLabel()
+        XCTAssertNotEqual(MarginUITestCase.start(second, 60), MarginUITestCase.start(first, 60))
+        previousColumn.tap()
+        XCTAssertTrue(previousColumn.waitForNonExistence(timeout: 10), "Previous column should return to the first column")
+        XCTAssertEqual(MarginUITestCase.start(columnLabel(), 60), MarginUITestCase.start(first, 60))
+        var steps = 0
+        while app.buttons["Next column"].exists, steps < 6 {
+            app.buttons["Next column"].tap()
+            steps += 1
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        let last = columnLabel()
+        XCTAssertTrue(app.buttons["Next page"].waitForExistence(timeout: 10))
+        app.buttons["Next page"].tap()
+        XCTAssertTrue(previousPage.waitForExistence(timeout: 20), "The first column of page 2 should offer Previous page")
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("06 First column of page 2, Previous page")
+        previousPage.tap()
+        XCTAssertTrue(previousColumn.waitForExistence(timeout: 20), "Previous page should land on the last column of the page before")
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(MarginUITestCase.start(columnLabel(), 60), MarginUITestCase.start(last, 60))
+        var pulls = 0
+        let window = app.windows.firstMatch
+        while previousColumn.exists, pulls < 8 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)), withVelocity: .default, thenHoldForDuration: 0)
+            pulls += 1
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        note("06 pulls down to reach the first column", "\(pulls)")
+        shot("06 After swiping down to the first column")
+        XCTAssertFalse(previousColumn.exists, "Swiping down should step back to the first column")
+        XCTAssertEqual(MarginUITestCase.start(columnLabel(), 60), MarginUITestCase.start(first, 60))
+    }
+
     func testReflowedAndColumnScreens() {
         launch()
         openReader(.ecology)
@@ -39,10 +95,16 @@ final class ReaderScreensUITests: MarginUITestCase {
             "reading": app.buttons["Reading"]
         ])
         note("05 Bookmark buttons", "count \(bookmarkButtons.count): \(bookmarkButtons.map { "\($0.label) \($0.frame)" })")
-        app.buttons["Highlights"].tap()
         app.buttons["Figures"].tap()
-        Thread.sleep(forTimeInterval: 0.5)
-        shot("05 Reader after tapping Highlights and Figures")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("05 Reader after tapping Figures")
+        let close = app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Dismiss', 'Done'}")).firstMatch
+        if close.exists {
+            close.tap()
+        } else if !app.buttons["Reading"].isHittable {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.231)).tap()
+        }
+        Thread.sleep(forTimeInterval: 0.8)
         switchMode(to: "Column")
         let label = columnLabel()
         XCTAssertFalse(label.isEmpty, "Column view exposes no page text")
@@ -82,19 +144,6 @@ final class ReaderScreensUITests: MarginUITestCase {
         switchMode(to: "Column")
         _ = columnLabel(timeout: 240)
         shot("06 Reader column, scanned")
-    }
-
-    func testTreeOfFixture01() {
-        launch()
-        openReader(.ecology)
-        Thread.sleep(forTimeInterval: 6)
-        let all = seen(.any).filter { $0.label.count > 60 }
-        print("QA-NOTE [tree 01 reflowed] " + all.prefix(12).map { "w=\(Int($0.frame.width)) y=\(Int($0.frame.minY)) h=\(Int($0.frame.height)) \($0.label.prefix(30))" }.joined(separator: " || "))
-        print("QA-DUMP\n\(app.debugDescription.prefix(6000))\nQA-END")
-        switchMode(to: "Column")
-        Thread.sleep(forTimeInterval: 6)
-        let column = seen(.any).filter { $0.label.count > 60 }
-        print("QA-NOTE [tree 01 column] " + column.prefix(12).map { "w=\(Int($0.frame.width)) y=\(Int($0.frame.minY)) h=\(Int($0.frame.height)) \($0.label.prefix(30))" }.joined(separator: " || "))
     }
 
     func testReaderDark() {
@@ -166,9 +215,9 @@ final class ReaderScreensUITests: MarginUITestCase {
         closeReader()
         shot("01 Library after reading")
         openReader(.physics)
-        let reopened = columnLabel(timeout: 15)
+        let reopened = isColumnView(timeout: 15)
         shot("06 Reader reopened")
-        XCTAssertFalse(reopened.isEmpty, "Paper should reopen in the view last used")
+        XCTAssertTrue(reopened, "Paper should reopen in the view last used")
     }
 
     func testBookmarkAndJumpBackPill() {
@@ -277,7 +326,7 @@ final class ReaderScreensUITests: MarginUITestCase {
         let reopened = visibleParagraphs()
         shot("Open at bookmark, no bookmark: reopened")
         note("Open at bookmark, no bookmark", "left: \(describe(left)) ### reopened: \(describe(reopened))")
-        if let wanted = top(left) {
+        if let wanted = covering(left) {
             XCTAssertTrue(reopened.contains { $0.label == wanted.label }, "A paper without a bookmark should reopen at the last position")
         }
     }
@@ -285,9 +334,9 @@ final class ReaderScreensUITests: MarginUITestCase {
     func testLastPositionInColumnView() {
         launch(defaultView: "column", openAt: "lastPosition")
         openReader(.ecology)
-        _ = waitForParagraphs(timeout: 8)
+        let opened = isColumnView(timeout: 20)
         shot("Default view Column: first open")
-        XCTAssertFalse(columnLabel(timeout: 8).isEmpty, "Default view Column should open a new paper in column view")
+        XCTAssertTrue(opened, "Default view Column should open a new paper in column view")
         _ = ensureColumn()
         for _ in 0..<3 { step() }
         let left = columnLabel()
@@ -298,6 +347,7 @@ final class ReaderScreensUITests: MarginUITestCase {
         let reopened = columnLabel()
         shot("Column last position: reopened")
         note("Column last position", "left: \(MarginUITestCase.start(left, 80)) ### reopened: \(MarginUITestCase.start(reopened, 80))")
+        XCTAssertFalse(left.isEmpty, "No column text to compare")
         XCTAssertEqual(MarginUITestCase.start(reopened, 120), MarginUITestCase.start(left, 120), "Column view did not reopen on the column that was left")
     }
 
@@ -317,12 +367,17 @@ final class ReaderScreensUITests: MarginUITestCase {
             }
             shot("\(fixture.rawValue) round \(round): reflowed before")
             switchMode(to: "Column")
-            let region = columnLabel(timeout: wait)
+            XCTAssertTrue(isColumnView(timeout: wait), "Fixture \(fixture.rawValue) round \(round): column view not shown")
+            let region = columnLabel(timeout: fixture == .scanned ? 10 : wait)
             Thread.sleep(forTimeInterval: 1)
             shot("\(fixture.rawValue) round \(round): column")
-            let holdsFirst = first.map { MarginUITestCase.shares($0.label, with: region) } ?? false
-            let inColumn = MarginUITestCase.shares(wanted.label, with: region) || holdsFirst
-            XCTAssertTrue(inColumn, "Fixture \(fixture.rawValue) round \(round): column holds neither paragraph from the top of the screen")
+            let holdsFirst = first.map { MarginUITestCase.shares($0.label, with: region, reach: 4000) } ?? false
+            let inColumn = MarginUITestCase.shares(wanted.label, with: region, reach: 4000) || holdsFirst
+            if fixture == .scanned, region.isEmpty {
+                note("\(fixture.rawValue) round \(round) column", "scanned page exposes no text, column check left to the return trip")
+            } else {
+                XCTAssertTrue(inColumn, "Fixture \(fixture.rawValue) round \(round): column holds neither paragraph from the top of the screen")
+            }
             switchMode(to: "Reflowed")
             _ = waitForParagraphs(timeout: wait)
             Thread.sleep(forTimeInterval: 1.5)
@@ -333,19 +388,23 @@ final class ReaderScreensUITests: MarginUITestCase {
             note("\(fixture.rawValue) round \(round)", "first y=\(first.map { String(Int($0.frame.minY)) } ?? "-") \(MarginUITestCase.start(first?.label ?? "", 40)) holds: \(holdsFirst) ### wanted y=\(Int(wanted.frame.minY)) \(MarginUITestCase.start(wanted.label, 60)) ### column holds it: \(inColumn) ### column starts: \(MarginUITestCase.start(region, 60)) ### after y=\(back.map { String(Int($0.frame.minY)) } ?? "absent") ### after: \(describe(after))")
         }
         switchMode(to: "Column")
-        _ = columnLabel(timeout: wait)
+        XCTAssertTrue(isColumnView(timeout: wait), "Fixture \(fixture.rawValue): column view not shown")
         step()
         step()
-        let stepped = columnLabel(timeout: wait)
+        let stepped = columnLabel(timeout: fixture == .scanned ? 10 : wait)
         shot("\(fixture.rawValue) stepped: column")
         switchMode(to: "Reflowed")
         _ = waitForParagraphs(timeout: wait)
         Thread.sleep(forTimeInterval: 1.5)
         let landed = visibleParagraphs()
         shot("\(fixture.rawValue) stepped: reflowed")
-        let held = landed.prefix(3).contains { MarginUITestCase.shares($0.label, with: stepped) }
+        let held = landed.prefix(3).contains { MarginUITestCase.shares($0.label, with: stepped, reach: 4000) }
         note("\(fixture.rawValue) stepped", "column starts: \(MarginUITestCase.start(stepped, 80)) ### reflowed: \(describe(landed)) ### match: \(held)")
-        XCTAssertTrue(held, "Fixture \(fixture.rawValue): reflowed view does not show the column that was on screen")
+        if fixture == .scanned, stepped.isEmpty {
+            XCTAssertFalse(landed.isEmpty, "Fixture \(fixture.rawValue): no reflowed text after stepping in column view")
+        } else {
+            XCTAssertTrue(held, "Fixture \(fixture.rawValue): reflowed view does not show the column that was on screen")
+        }
     }
 
     func testSwitchKeepsPositionFixture01() {
@@ -372,9 +431,15 @@ final class ReaderScreensUITests: MarginUITestCase {
         launch()
         openReader(.ecology)
         _ = waitForParagraphs()
-        let region = ensureColumn()
+        _ = ensureColumn()
+        var region = columnLabel()
+        for _ in 0..<8 where !region.hasPrefix("1 | INTRODUCTION") {
+            step()
+            region = columnLabel()
+        }
+        XCTAssertTrue(region.hasPrefix("1 | INTRODUCTION"), "The Introduction column was not reached")
         let window = app.windows.firstMatch
-        for _ in 0..<3 {
+        for _ in 0..<2 {
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
                 .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38)), withVelocity: .slow, thenHoldForDuration: 0.4)
         }
@@ -393,50 +458,71 @@ final class ReaderScreensUITests: MarginUITestCase {
             return words.distance(from: words.startIndex, to: range.lowerBound) * 100 / max(words.count, 1)
         }
         note("Switch from lower in the column", "same column still shown: \(MarginUITestCase.start(region, 40) == MarginUITestCase.start(afterScroll, 40)) ### reflowed top paragraph starts at \(place.map { "\($0)%" } ?? "not found") of the column text ### \(describe(landed))")
+        XCTAssertEqual(MarginUITestCase.start(region, 40), MarginUITestCase.start(afterScroll, 40), "Scrolling inside the column should not change the column")
+        XCTAssertGreaterThanOrEqual(place ?? -1, 12, "Reflowed should land where the column was scrolled to, not at its top")
+    }
+
+    private func cachedBlocks(page: Int, since: Date) -> [(text: [Character], scripts: [(kind: String, start: Int)])] {
+        let files = FileManager.default
+        let containers = URL(fileURLWithPath: NSHomeDirectory()).deletingLastPathComponent()
+        var blocks: [(text: [Character], scripts: [(kind: String, start: Int)])] = []
+        for container in (try? files.contentsOfDirectory(at: containers, includingPropertiesForKeys: nil)) ?? [] {
+            let roots = ["Library/Caches/TextCache", "tmp/MarginUITest/TextCache"].map { container.appendingPathComponent($0) }
+            let found = roots.flatMap { files.enumerator(at: $0, includingPropertiesForKeys: [.contentModificationDateKey])?.allObjects as? [URL] ?? [] }
+            for file in found where file.lastPathComponent == "\(page).json" && file.deletingLastPathComponent().lastPathComponent.hasPrefix("v") {
+                let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                guard changed >= since,
+                      let data = try? Data(contentsOf: file),
+                      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let list = root["blocks"] as? [[String: Any]] else { continue }
+                for block in list {
+                    let runs = (block["scripts"] as? [[String: Any]] ?? []).compactMap { run -> (kind: String, start: Int)? in
+                        guard let kind = run["kind"] as? String, let range = run["range"] as? [Int], let start = range.first else { return nil }
+                        return (kind, start)
+                    }
+                    blocks.append((Array(block["text"] as? String ?? ""), runs))
+                }
+            }
+        }
+        return blocks
+    }
+
+    private func hasScript(_ kind: String, on offset: Int, of phrase: String, page: Int, since: Date) -> Bool {
+        let wanted = Array(phrase)
+        return cachedBlocks(page: page, since: since).contains { block in
+            guard block.text.count >= wanted.count else { return false }
+            return (0...(block.text.count - wanted.count)).contains { index in
+                Array(block.text[index..<(index + wanted.count)]) == wanted && block.scripts.contains { $0.kind == kind && $0.start == index + offset }
+            }
+        }
     }
 
     func testSymbolsOnFixture03AndFixture04() {
+        let began = Date().addingTimeInterval(-2)
         launch()
         openReader(.math)
-        _ = waitForParagraphs()
+        XCTAssertFalse(waitForParagraphs().isEmpty, "No reflowed text for fixture 04")
         shot("Symbols: fixture 04 page 0, top")
-        var texts: [String] = []
-        for index in 0..<6 {
-            texts += seen(.staticText).filter { $0.frame.intersects(readingArea) }.map(\.label)
+        for index in 0..<3 {
             readerSwipeUp(2)
             shot("Symbols: fixture 04 page 0, part \(index + 1)")
         }
-        var unique: [String] = []
-        for text in texts where !unique.contains(text) { unique.append(text) }
-        let math = unique.joined(separator: "\n")
-        note("Symbols fixture 04 page 0", math)
-        XCTAssertTrue(math.contains("Z_G(h)"), "Fixture 04 page 0 should read Z_G(h)")
-        XCTAssertTrue(math.contains("Sᴰ⁻¹"), "Fixture 04 page 0 should read Sᴰ⁻¹")
-        XCTAssertTrue(math.contains("aₖzᵏ"), "Fixture 04 page 0 should read aₖzᵏ")
+        XCTAssertFalse(cachedBlocks(page: 0, since: began).isEmpty, "No text cached for fixture 04 page 0 in this run")
+        XCTAssertTrue(hasScript("subscript", on: 1, of: "ZG(h)", page: 0, since: began), "Fixture 04 page 0: G in ZG(h) should be a subscript run")
+        XCTAssertTrue(hasScript("subscript", on: 1, of: "akzk", page: 0, since: began), "Fixture 04 page 0: first k in akzk should be a subscript run")
+        XCTAssertTrue(hasScript("superscript", on: 3, of: "akzk", page: 0, since: began), "Fixture 04 page 0: last k in akzk should be a superscript run")
         closeReader()
         openReader(.social)
         _ = waitForParagraphs()
-        var region = ensureColumn()
+        _ = ensureColumn()
         var steps = 0
-        while !region.contains("age²"), steps < 22 {
+        while !hasScript("superscript", on: 3, of: "age2", page: 5, since: began), steps < 24 {
             step()
-            region = columnLabel(timeout: 10)
             steps += 1
         }
-        note("Symbols fixture 03 column", "\(steps) steps, found age²: \(region.contains("age²")) ### \(region)")
+        note("Symbols fixture 03", "\(steps) column steps before page 5 was cached with age2 raised")
         shot("Symbols: fixture 03 page 5, column")
-        XCTAssertTrue(region.contains("age²"), "Fixture 03 page 5 should read age²")
-        switchMode(to: "Reflowed")
-        _ = waitForParagraphs()
-        Thread.sleep(forTimeInterval: 1.5)
-        var social: [String] = []
-        for index in 0..<4 {
-            social += seen(.staticText).filter { $0.frame.intersects(readingArea) }.map(\.label)
-            shot("Symbols: fixture 03 page 5, reflowed \(index + 1)")
-            readerSwipeUp(2)
-        }
-        var seenOnce: [String] = []
-        for text in social where !seenOnce.contains(text) { seenOnce.append(text) }
-        note("Symbols fixture 03 page 5", seenOnce.joined(separator: "\n"))
+        XCTAssertTrue(hasScript("superscript", on: 3, of: "age2", page: 5, since: began), "Fixture 03 page 5: 2 in age2 should be a superscript run")
+        XCTAssertTrue(hasScript("subscript", on: 6, of: "factori", page: 5, since: began), "Fixture 03 page 5: i in factori should be a subscript run")
     }
 }

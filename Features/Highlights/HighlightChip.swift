@@ -36,6 +36,21 @@ struct HighlightChip: View {
     }
 }
 
+struct HighlightChipTarget: View {
+    let color: HighlightColor
+    var isSelected = false
+
+    var body: some View {
+        HighlightChip(color: color, isSelected: isSelected)
+            .frame(width: AppStyle.Size.touchTarget, height: AppStyle.Size.touchTarget)
+            .contentShape(.rect)
+            .accessibilityElement()
+            .accessibilityLabel(color.title)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .padding(.horizontal, (AppStyle.Size.highlightChip - AppStyle.Size.touchTarget) / 2)
+    }
+}
+
 struct HighlightTriangle: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()

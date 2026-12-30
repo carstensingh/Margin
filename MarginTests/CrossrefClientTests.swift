@@ -10,12 +10,8 @@ struct CrossrefClientTests {
         CrossrefClient(userAgent: CrossrefClient.userAgent(version: "0.1.0"), protocolClasses: [stub])
     }
 
-    @Test func userAgentCarriesNoURLUnlessOneIsGiven() {
+    @Test func userAgentIsTheAppNameVersionAndPlatformOnly() {
         #expect(CrossrefClient.userAgent(version: "0.1.0") == "Margin/0.1.0 (iOS)")
-        #expect(
-            CrossrefClient.userAgent(version: "0.1.0", projectURL: "https://example.org/margin")
-                == "Margin/0.1.0 (iOS; +https://example.org/margin)"
-        )
     }
 
     @Test func theRequestIsOneBareGETWithOnlyTheUserAgent() async throws {
@@ -36,6 +32,18 @@ struct CrossrefClientTests {
             year: 2021,
             source: .crossref
         ))
+    }
+
+    @Test func aCancelledLookupThrowsCancellationNotOffline() async {
+        let client = client(CrossrefSilentStub.self)
+        let doi = doi
+        let task = Task { try await client.lookup(doi: doi) }
+        try? await Task.sleep(for: .milliseconds(100))
+        task.cancel()
+
+        let result = await task.result
+
+        #expect(throws: CancellationError.self) { try result.get() }
     }
 
     @Test func notFoundMapsToNotFound() async {

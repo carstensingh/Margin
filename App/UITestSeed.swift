@@ -1,16 +1,17 @@
-// Preloads the bundled fixture PDFs into the library when the app is launched for UI tests.
+// Preloads the bundled fixture PDFs into the library when a Debug build is launched for UI tests.
+#if DEBUG
 import Foundation
 import OSLog
 
 enum UITestSeed {
-    static func preload(into repositories: RepositorySet) async {
+    static func preload(into repositories: RepositorySet, locations: StorageLocations) async {
         let urls = (Bundle.main.urls(forResourcesWithExtension: "pdf", subdirectory: "PDFs") ?? [])
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         let importer = FileImportService.live(
             papers: repositories.papers,
-            fileStore: PaperFileStore(),
+            fileStore: PaperFileStore(directory: locations.papersDirectory),
             inspector: PDFFileInspector(),
-            inbox: ImportInbox()
+            inbox: ImportInbox(directory: locations.inboxDirectory)
         )
         for url in urls {
             do {
@@ -22,3 +23,4 @@ enum UITestSeed {
         }
     }
 }
+#endif

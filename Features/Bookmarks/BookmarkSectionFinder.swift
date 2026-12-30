@@ -29,7 +29,7 @@ struct BookmarkSectionFinder: BookmarkSectionFinding {
                 limit = marked.map { $0 + 1 } ?? 0
             }
             if let heading = blocks.prefix(limit).last(where: { TextAnchorService.isSection($0) }) {
-                return heading.text
+                return TextAnchorService.sectionLabel(heading.text)
             }
         }
         return nil

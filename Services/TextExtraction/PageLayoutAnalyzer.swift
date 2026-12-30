@@ -119,14 +119,22 @@ struct PageLayoutAnalyzer: Sendable {
         var found = [index]
         for step in [-1, 1] {
             var current = index
+            var oneSided = 0
             while true {
                 let neighbor = current + step
                 guard rows.indices.contains(neighbor) else { break }
                 let here = rowBand(rows[current])
                 let there = rowBand(rows[neighbor])
                 let distance = abs(here.midY - there.midY)
-                guard distance <= 2.2 * max(here.height, there.height), hasBreak(rows[neighbor], at: x) else { break }
-                found.append(neighbor)
+                guard distance <= 2.2 * max(here.height, there.height) else { break }
+                if hasBreak(rows[neighbor], at: x) {
+                    found.append(neighbor)
+                    oneSided = 0
+                } else {
+                    let crossing = rows[neighbor].contains { $0.bounds.minX < x - 1 && $0.bounds.maxX > x + 1 }
+                    oneSided += 1
+                    guard !crossing, oneSided <= 2 else { break }
+                }
                 current = neighbor
             }
         }

@@ -54,6 +54,21 @@ struct LibraryTestEnvironment {
         return paper
     }
 
+    func paper(_ id: PaperID, when isReady: (PaperSnapshot) -> Bool) async throws -> PaperSnapshot {
+        for _ in 0..<400 {
+            let found = try await paper(id)
+            if isReady(found) { return found }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        return try await paper(id)
+    }
+
+    func lookedUp(_ count: Int = 1) async throws {
+        for _ in 0..<400 where await lookup.dois.count < count {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
     func importSample(named name: String = "sample.pdf", title: String? = nil, text: String = "Kelp forests") async throws -> PaperSnapshot {
         let url = try SamplePDF.write(named: name, title: title, text: text)
         let id = try await services.importer.importFile(at: url, to: [])

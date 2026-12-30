@@ -55,6 +55,8 @@ actor TextExtractionActor {
         let box = page.bounds(for: .cropBox)
         var first: [TextFragment] = []
         var strings: [NSAttributedString?] = []
+        var capitalLines: Set<Int> = []
+        let geometry = LineGeometry()
         for line in page.selection(for: box)?.selectionsByLine() ?? [] {
             let bounds = line.bounds(for: page).offsetBy(dx: -box.minX, dy: -box.minY)
             let attributed = line.attributedString
@@ -62,12 +64,25 @@ actor TextExtractionActor {
             if let attributed, attributed.length > 0 {
                 size = (attributed.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)?.pointSize ?? 0
             }
-            first.append(TextFragment(text: line.string ?? "", bounds: bounds, fontSize: size > 0 ? size : 0.8 * bounds.height))
+            let text = line.string ?? ""
+            let fontSize = size > 0 ? size : 0.8 * bounds.height
+            let capitals = text.count <= 80 && text.contains(" ") && text.filter(\.isLetter).count >= 4 && !text.contains(where: \.isLowercase) && CaptionLabel.kind(of: text) == nil
+            if capitals { capitalLines.insert(first.count) }
+            first.append(TextFragment(text: text, bounds: bounds, fontSize: fontSize))
             strings.append(attributed)
         }
         var symbols: [Unicode.Scalar: String] = [:]
         if page.rotation == 0, let reference = page.pageRef {
             let glyphs = PDFGlyphRunScanner.glyphs(on: reference, origin: box.origin, cache: fontCache)
+            for index in capitalLines.sorted() {
+                let runs = glyphs.runs.filter { run in
+                    let middle = (run.start.x + max(run.start.x, run.endX)) / 2
+                    return first[index].bounds.insetBy(dx: -1, dy: -1).contains(CGPoint(x: middle, y: run.start.y))
+                }
+                if let closed = geometry.closedCapitals(first[index].text, runs: runs, size: first[index].fontSize) {
+                    first[index].text = closed
+                }
+            }
             first = ScriptText.marked(first, glyphs: glyphs)
             symbols = SymbolFontText.pageMap(glyphs)
         }
@@ -131,10 +146,13 @@ actor TextExtractionActor {
 
     private func withFigures(_ blocks: [TextBlock], page index: Int, of handle: DocumentHandle) throws -> [TextBlock] {
         let detector = FigureRegionDetector()
-        guard !detector.figureCaptions(in: blocks).isEmpty else { return blocks }
+        let blocks = CaptionLabel.joiningBodies(blocks)
         let page = try page(index, of: handle)
         let box = page.bounds(for: .cropBox)
         guard let ink = inkMap(page, box: box) else { return blocks }
+        guard !detector.figureCaptions(in: blocks).isEmpty else {
+            return detector.blocks(addingLoneFigureTo: blocks, ink: ink, pageSize: box.size)
+        }
         return detector.blocks(addingFiguresTo: blocks, ink: ink, pageSize: box.size)
     }
 

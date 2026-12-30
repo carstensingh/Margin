@@ -45,28 +45,20 @@ struct ReflowedBlockView: View {
     @ViewBuilder private var block: some View {
         switch item.kind {
         case .heading:
-            Text(scripted(AttributedString(item.text), size: ReadingStyle.sectionSize, font: ReadingStyle.section(scale: model.textScale * ReadingStyle.scriptScale)))
-                .font(ReadingStyle.section(scale: model.textScale))
+            Text(scripted(AttributedString(item.text), size: ReadingStyle.sectionSize, font: ReadingStyle.section(scale: model.textScale * ReadingStyle.scriptScale, face: model.face)))
+                .font(ReadingStyle.section(scale: model.textScale, face: model.face))
                 .lineHeight(.exact(points: sectionLine * model.textScale))
                 .foregroundStyle(ReadingStyle.inkPrimary)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph:
-            ReflowedTextView(
-                text: paragraph,
-                marks: model.marks(for: item),
-                isActive: model.highlights.selection?.source == item.id,
-                refresh: model.highlights.refresh,
-                onSelect: { range, frame in model.select(range, frame: frame, in: item) },
-                onLink: { _ = model.open($0) },
-                onMark: { model.highlights.onTap($0) }
-            )
+            selectable(paragraph)
         case .caption:
-            quote(Text(caption(item.text)))
+            selectable(quoted(item.text))
         case .footnote:
             VStack(alignment: .leading, spacing: ReadingStyle.cropSpacing) {
                 ReadingStyle.lineStrong
                     .frame(width: ReadingStyle.footnoteRule.width, height: ReadingStyle.footnoteRule.height)
-                quote(Text(footnote))
+                selectable(quoted(item.text, raised: [model.footnoteMarker(of: item.text)].compactMap { $0 }))
             }
         case .figure:
             VStack(alignment: .leading, spacing: ReadingStyle.cropSpacing) {
@@ -74,13 +66,13 @@ struct ReflowedBlockView: View {
                     crop.frame(maxWidth: .infinity)
                 }
                 if let text = item.caption {
-                    quote(Text(caption(text)))
+                    selectable(quoted(text))
                 }
             }
         case .table:
             VStack(alignment: .leading, spacing: ReadingStyle.cropSpacing) {
                 if let text = item.caption {
-                    quote(Text(caption(text)))
+                    selectable(quoted(text))
                 }
                 if isWide {
                     ReflowedWideCropView(vertical: 8, horizontal: 6, size: cropSize) { crop }
@@ -124,14 +116,39 @@ struct ReflowedBlockView: View {
             raised: raised,
             scripts: item.scripts,
             scale: model.textScale,
-            line: bodyLine * model.textScale
+            line: bodyLine * model.textScale,
+            face: model.face
         )
     }
 
-    private func caption(_ shown: String) -> AttributedString {
-        let text = AttributedString(shown)
-        guard shown == (item.caption ?? item.text) else { return text }
-        return scripted(text, size: ReadingStyle.quoteSize, font: ReadingStyle.quote(scale: model.textScale * ReadingStyle.scriptScale))
+    private func selectable(_ text: NSAttributedString) -> some View {
+        ReflowedTextView(
+            text: text,
+            marks: model.marks(for: item),
+            isActive: model.highlights.selection?.source == item.id,
+            refresh: model.highlights.refresh,
+            onSelect: { range, frame in model.select(range, frame: frame, in: item) },
+            onLink: { _ = model.open($0) },
+            onMark: { model.highlights.onTap($0) },
+            onAttach: { view in
+                if item.kind == .paragraph { model.attach(view, to: item.id) }
+            }
+        )
+    }
+
+    private func quoted(_ shown: String, raised: [Range<String.Index>] = []) -> NSAttributedString {
+        ReflowedParagraphText.make(
+            shown,
+            links: [],
+            raised: raised,
+            scripts: shown == (item.caption ?? item.text) ? item.scripts : [],
+            scale: model.textScale,
+            line: quoteLine * model.textScale,
+            size: ReadingStyle.quoteSize,
+            style: .callout,
+            color: UIColor(ReadingStyle.inkSecondary),
+            face: model.face
+        )
     }
 
     private func scripted(_ shown: AttributedString, size: CGFloat, font: Font) -> AttributedString {
@@ -153,13 +170,6 @@ struct ReflowedBlockView: View {
         return text
     }
 
-    private var footnote: AttributedString {
-        var text = AttributedString(item.text)
-        guard let range = model.footnoteMarker(of: item.text) else { return text }
-        raise(range, of: item.text, in: &text, size: ReadingStyle.quoteSize, font: ReadingStyle.quote(scale: model.textScale * ReadingStyle.scriptScale))
-        return scripted(text, size: ReadingStyle.quoteSize, font: ReadingStyle.quote(scale: model.textScale * ReadingStyle.scriptScale))
-    }
-
     private func raise(_ range: Range<String.Index>, of source: String, in text: inout AttributedString, size: CGFloat, font: Font, rise: CGFloat = ReadingStyle.superscriptRise) {
         guard
             let lower = AttributedString.Index(range.lowerBound, within: text),
@@ -171,7 +181,7 @@ struct ReflowedBlockView: View {
 
     private func quote(_ text: Text) -> some View {
         text
-            .font(ReadingStyle.quote(scale: model.textScale))
+            .font(ReadingStyle.quote(scale: model.textScale, face: model.face))
             .lineHeight(.exact(points: quoteLine * model.textScale))
             .foregroundStyle(ReadingStyle.inkSecondary)
     }
@@ -202,7 +212,13 @@ struct ReflowedBlockView: View {
         }
         .task { await model.cropAppeared(item) }
         .onDisappear { model.cropDisappeared(item.id) }
+        .contentShape(.rect)
+        .onTapGesture {
+            if !item.isPage { model.openCrop(item) }
+        }
         .accessibilityElement()
         .accessibilityLabel(item.text)
+        .accessibilityAddTraits(item.isPage ? [] : .isButton)
+        .accessibilityIdentifier(item.isPage ? "page-crop" : "\(item.kind.rawValue)-crop")
     }
 }

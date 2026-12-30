@@ -5,11 +5,6 @@ import UniformTypeIdentifiers
 struct LibraryRootView: View {
     @State private var coordinator: LibraryCoordinator
 
-    init(repositories: RepositorySet, router: any LibraryNavigating) {
-        let services = LibraryServices.live(repositories: repositories)
-        _coordinator = State(initialValue: LibraryCoordinator(services: services, router: router))
-    }
-
     init(coordinator: LibraryCoordinator) {
         _coordinator = State(initialValue: coordinator)
     }
@@ -34,7 +29,7 @@ struct LibraryRootView: View {
             .onOpenURL { url in
                 Task { await coordinator.importFiles([url], origin: coordinator.origin(of: url)) }
             }
-            .sheet(item: $coordinator.importSheet) { model in
+            .sheet(item: importSheet) { model in
                 ImportSheetView(model: model, coordinator: coordinator)
             }
             .sheet(item: $coordinator.shelfPicker) { model in
@@ -55,6 +50,16 @@ struct LibraryRootView: View {
         case .system: nil
         case .light: .light
         case .dark: .dark
+        }
+    }
+
+    private var importSheet: Binding<ImportSheetViewModel?> {
+        Binding {
+            coordinator.importSheet
+        } set: { model in
+            if model == nil, coordinator.importSheet != nil {
+                Task { await coordinator.cancelImport() }
+            }
         }
     }
 
@@ -100,28 +105,30 @@ private struct LibraryConfirmations: ViewModifier {
             .onAppear { isOnScreen = true }
             .onDisappear { isOnScreen = false }
             .background {
-                Color.clear.confirmationDialog(
-                    coordinator.removal?.title ?? "",
-                    isPresented: isPresenting(\.removal),
-                    titleVisibility: .visible
-                ) {
-                    Button("Remove", role: .destructive) {
-                        Task { await coordinator.confirmRemoval() }
+                Color.clear
+                    .fullScreenCover(isPresented: isPresenting(\.removal)) {
+                        if let removal = coordinator.removal {
+                            ConfirmationCard(title: removal.title, actionTitle: "Remove") {
+                                Task { await coordinator.confirmRemoval(removal) }
+                            } cancel: {
+                                coordinator.removal = nil
+                            }
+                        }
                     }
-                    Button("Cancel", role: .cancel) {}
-                }
+                    .transaction { $0.disablesAnimations = true }
             }
             .background {
-                Color.clear.confirmationDialog(
-                    "Delete this shelf?",
-                    isPresented: isPresenting(\.shelfDeletion),
-                    titleVisibility: .visible
-                ) {
-                    Button("Delete", role: .destructive) {
-                        Task { await coordinator.confirmShelfDeletion() }
+                Color.clear
+                    .fullScreenCover(isPresented: isPresenting(\.shelfDeletion)) {
+                        if let deletion = coordinator.shelfDeletion {
+                            ConfirmationCard(title: "Delete this shelf?", actionTitle: "Delete") {
+                                Task { await coordinator.confirmShelfDeletion(deletion) }
+                            } cancel: {
+                                coordinator.shelfDeletion = nil
+                            }
+                        }
                     }
-                    Button("Cancel", role: .cancel) {}
-                }
+                    .transaction { $0.disablesAnimations = true }
             }
     }
 

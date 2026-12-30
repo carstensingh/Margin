@@ -60,13 +60,13 @@ enum TextSizeChoice: String, CaseIterable, Sendable {
 }
 
 enum OpenPositionChoice: String, CaseIterable, Sendable {
-    case bookmark
     case lastPosition
+    case bookmark
 
     var title: String {
         switch self {
-        case .bookmark: "Bookmark"
         case .lastPosition: "Last position"
+        case .bookmark: "Bookmark"
         }
     }
 }

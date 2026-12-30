@@ -2,5 +2,5 @@
 import Foundation
 
 enum TextExtractionVersion {
-    static let current = 7
+    static let current = 8
 }

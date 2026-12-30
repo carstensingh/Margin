@@ -54,13 +54,13 @@ final class ImportSheetViewModel: Identifiable {
         isAdding = true
         defer { isAdding = false }
         let id = try await services.importer.importFile(at: url, to: shelves.orderedSelection)
-        if hasEdits {
+        if hasEdits, let stored = try await services.repositories.papers.paper(id) {
             let details = PaperDetailsChange(
-                title: PaperFormatting.cleaned(title) ?? initialTitle,
-                authors: PaperFormatting.authors(fromList: authors),
-                journal: nil,
-                year: Int(year.trimmingCharacters(in: .whitespaces)),
-                doi: PaperFormatting.cleaned(doi)
+                title: title == initialTitle ? stored.title : PaperFormatting.cleaned(title) ?? stored.title,
+                authors: authors == initialAuthors ? stored.authors : PaperFormatting.authors(fromList: authors),
+                journal: stored.journal,
+                year: Int(year.trimmingCharacters(in: .whitespaces)) ?? stored.year,
+                doi: DOIPattern.entered(doi) ?? stored.doi
             )
             try await services.repositories.papers.update(id, .details(details))
         }

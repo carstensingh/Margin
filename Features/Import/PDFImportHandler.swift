@@ -1,4 +1,4 @@
-// Import chain handler for PDFs: duplicate check, file copy, DOI, insert, then details from the chain.
+// Import chain handler for PDFs: duplicate check, file copy, DOI, insert, then the Crossref lookup afterwards.
 import Foundation
 import OSLog
 import UniformTypeIdentifiers
@@ -58,20 +58,45 @@ struct PDFImportHandler: ImportHandler {
             license: nil,
             shelfIDs: request.shelfIDs
         )
-        let id = try await insert(draft)
-        let document = DocumentHandle(paperID: id, fileURL: storedURL)
-        let filled = await metadata.fill(draft, document: document, doi: doi)
-        if filled.metadataSource != .fileName {
-            let found = PaperMetadata(
-                title: filled.title,
-                authors: filled.authors,
-                journal: filled.journal,
-                year: filled.year,
-                source: filled.metadataSource
-            )
-            try await papers.update(id, .metadata(found))
+        let local = await metadata.fill(draft, document: DocumentHandle(paperID: storageID, fileURL: storedURL), doi: nil)
+        let id = try await insert(local)
+        if let doi {
+            let document = DocumentHandle(paperID: id, fileURL: storedURL)
+            Task {
+                await lookUp(doi, for: id, inserted: local, document: document)
+            }
         }
-        return ImportResult(paperID: id, doi: filled.doi)
+        return ImportResult(paperID: id, doi: doi)
+    }
+
+    private func lookUp(_ doi: String, for id: PaperID, inserted: PaperDraft, document: DocumentHandle) async {
+        let filled = await metadata.fill(inserted, document: document, doi: doi)
+        guard filled.metadataSource == .crossref else { return }
+        do {
+            guard let current = try await papers.paper(id), current.doi == doi else { return }
+            guard current.metadataSource == .edited else {
+                let found = PaperMetadata(
+                    title: filled.title,
+                    authors: filled.authors,
+                    journal: filled.journal,
+                    year: filled.year,
+                    source: .crossref
+                )
+                try await papers.update(id, .metadata(found))
+                return
+            }
+            let details = PaperDetailsChange(
+                title: current.title == inserted.title ? filled.title : current.title,
+                authors: current.authors == inserted.authors ? filled.authors : current.authors,
+                journal: current.journal == inserted.journal ? filled.journal : current.journal,
+                year: current.year == inserted.year ? filled.year : current.year,
+                doi: current.doi
+            )
+            try await papers.update(id, .details(details))
+        } catch {
+            Logger(subsystem: "com.carstensingh.margin", category: "import")
+                .error("Looked-up details not saved: \(String(describing: error), privacy: .public)")
+        }
     }
 
     private func insert(_ draft: PaperDraft) async throws -> PaperID {

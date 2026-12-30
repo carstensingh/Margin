@@ -10,16 +10,20 @@ struct MetadataChainTests {
     private func importDOIPaper(
         _ environment: LibraryTestEnvironment,
         named name: String = "ling-kelp-2024.pdf",
-        title: String? = "Kelp barrens manuscript"
+        title: String? = "Kelp barrens manuscript",
+        source: MetadataSource? = nil
     ) async throws -> PaperSnapshot {
-        try await environment.importSample(named: name, title: title, text: "Kelp https://doi.org/\(doi)")
+        let paper = try await environment.importSample(named: name, title: title, text: "Kelp https://doi.org/\(doi)")
+        try await environment.lookedUp()
+        guard let source else { return paper }
+        return try await environment.paper(paper.id) { $0.metadataSource == source }
     }
 
     @Test func crossrefWinsWhenTheLookupSucceeds() async throws {
         let environment = try LibraryTestEnvironment()
         await environment.lookup.script(.success(.kelp))
 
-        let paper = try await importDOIPaper(environment)
+        let paper = try await importDOIPaper(environment, source: .crossref)
 
         #expect(await environment.lookup.dois == [doi])
         #expect(paper.title == "Kelp forest collapse and urchin barrens")
@@ -99,7 +103,7 @@ struct MetadataChainTests {
     @Test func findInformationLeavesThePaperAsItWasWhenCrossrefFails() async throws {
         let environment = try LibraryTestEnvironment()
         await environment.lookup.script(.success(.kelp))
-        let paper = try await importDOIPaper(environment)
+        let paper = try await importDOIPaper(environment, source: .crossref)
         let model = environment.coordinator.makePaperInfoModel(for: paper.id)
         await model.reload()
 
@@ -133,6 +137,28 @@ struct MetadataChainTests {
         #expect(model.paper?.metadataSource == .edited)
     }
 
+    @Test func aDOIEnteredByHandKeepsTheSourceAndEnablesFindInformation() async throws {
+        let environment = try LibraryTestEnvironment()
+        let paper = try await environment.importSample(named: "scan-0042.pdf")
+        let model = environment.coordinator.makePaperInfoModel(for: paper.id)
+        await model.reload()
+        model.edit(.doi)
+        let editor = try #require(model.editor)
+        editor.text = " \(doi) "
+        await model.save(editor)
+
+        #expect(model.paper?.doi == doi)
+        #expect(model.paper?.metadataSource == .fileName)
+        #expect(model.canFindInformation)
+
+        await environment.lookup.script(.success(.kelp))
+        await model.findInformation()
+
+        #expect(await environment.lookup.dois == [doi])
+        #expect(model.paper?.metadataSource == .crossref)
+        #expect(model.paper?.title == "Kelp forest collapse and urchin barrens")
+    }
+
     @Test func findInformationIsDimmedWithoutADOI() async throws {
         let environment = try LibraryTestEnvironment()
         let paper = try await environment.importSample()
@@ -143,6 +169,67 @@ struct MetadataChainTests {
         #expect(!model.canFindInformation)
         await model.findInformation()
         #expect(await environment.lookup.dois.isEmpty)
+    }
+
+    @Test func importReturnsBeforeTheLookupAndAppliesItAfterwards() async throws {
+        let environment = try LibraryTestEnvironment()
+        await environment.lookup.script(.success(.kelp))
+        await environment.lookup.hold()
+
+        let inserted = try await importDOIPaper(environment, title: "Kelp draft")
+        try await environment.lookedUp()
+
+        #expect(inserted.title == "Kelp draft")
+        #expect(inserted.doi == doi)
+        #expect(inserted.metadataSource == .pdfAttributes)
+        await environment.lookup.release()
+        let paper = try await environment.paper(inserted.id) { $0.metadataSource == .crossref }
+        #expect(paper.title == "Kelp forest collapse and urchin barrens")
+        #expect(paper.journal == "Nature")
+    }
+
+    @Test func anEditDuringTheLookupIsKeptAndUntouchedFieldsAreFilled() async throws {
+        let environment = try LibraryTestEnvironment()
+        await environment.lookup.script(.success(.kelp))
+        await environment.lookup.hold()
+        let inserted = try await importDOIPaper(environment, title: "Kelp draft")
+        try await environment.lookedUp()
+        let model = PaperInfoViewModel(paperID: inserted.id, services: environment.services, coordinator: environment.coordinator)
+        await model.reload()
+        model.edit(.journal)
+        let editor = try #require(model.editor)
+        editor.text = "Marine Ecology"
+        await model.save(editor)
+
+        await environment.lookup.release()
+
+        let paper = try await environment.paper(inserted.id) { $0.year == 2024 }
+        #expect(paper.journal == "Marine Ecology")
+        #expect(paper.title == "Kelp forest collapse and urchin barrens")
+        #expect(paper.authors == ["Scott D. Ling", "Craig R. Johnson"])
+        #expect(paper.metadataSource == .edited)
+    }
+
+    @Test func aDOIChangedDuringTheLookupDropsTheOldResult() async throws {
+        let environment = try LibraryTestEnvironment()
+        await environment.lookup.script(.success(.kelp))
+        await environment.lookup.hold()
+        let inserted = try await importDOIPaper(environment, title: "Kelp draft")
+        try await environment.lookedUp()
+        let model = PaperInfoViewModel(paperID: inserted.id, services: environment.services, coordinator: environment.coordinator)
+        await model.reload()
+        model.edit(.doi)
+        let editor = try #require(model.editor)
+        editor.text = "https://doi.org/10.1111/gcb.1."
+        await model.save(editor)
+
+        await environment.lookup.release()
+        try await Task.sleep(for: .milliseconds(200))
+
+        let paper = try await environment.paper(inserted.id)
+        #expect(paper.doi == "10.1111/gcb.1")
+        #expect(paper.title == "Kelp draft")
+        #expect(paper.metadataSource == .pdfAttributes)
     }
 
     @Test(arguments: [
@@ -159,6 +246,9 @@ struct MetadataChainTests {
 
         let id = try await environment.services.importer.importFile(at: copy, to: [])
 
+        if doi != nil {
+            try await environment.lookedUp()
+        }
         let paper = try await environment.paper(id)
         #expect(paper.doi?.lowercased() == doi?.lowercased())
         #expect(paper.metadataSource == .pdfAttributes || paper.metadataSource == .fileName)

@@ -37,7 +37,7 @@ struct SettingsViewModelTests {
         #expect(model.options(for: .readingFont).map(\.title) == ["Charter", "New York", "Georgia", "Iowan Old Style"])
         #expect(model.options(for: .textSize).map(\.title) == ["Follows Dynamic Type", "16 pt", "18 pt", "20 pt", "22 pt"])
         #expect(model.options(for: .defaultView).map(\.title) == ["Reflowed", "Column"])
-        #expect(model.options(for: .openPapersAt).map(\.title) == ["Bookmark", "Last position"])
+        #expect(model.options(for: .openPapersAt).map(\.title) == ["Last position", "Bookmark"])
         #expect(model.options(for: .scannedPDFs).map(\.title) == ["Recognize text on import", "Ask each time", "Never"])
         #expect(model.options(for: .importShelf).map(\.title) == ["Ask each time", "Unshelved", "Marine ecology", "Statistics"])
         #expect(model.manageShelvesValue == "2 shelves")

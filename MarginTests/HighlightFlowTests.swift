@@ -5,14 +5,6 @@ import Synchronization
 import Testing
 @testable import Margin
 
-private struct FixedSection: HighlightSectionFinding {
-    var name: String?
-
-    func section(for anchor: TextAnchor, in document: DocumentHandle) async -> String? {
-        name
-    }
-}
-
 private final class Clipboard: Sendable {
     private let stored = Mutex("")
 
@@ -70,7 +62,7 @@ struct HighlightFlowTests {
             lastPositions: DefaultsLastPositionStore(suiteName: suite),
             appearance: ReadingAppearance(),
             highlights: repository,
-            highlightSections: FixedSection(name: "3. Results"),
+            highlightSections: StubHighlightSectionFinder(name: "3. Results"),
             colors: colors,
             startAnchor: start,
             copy: { clipboard.set($0) },

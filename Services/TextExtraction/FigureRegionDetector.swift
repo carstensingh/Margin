@@ -156,6 +156,46 @@ struct FigureRegionDetector: Sendable {
         }
     }
 
+    func blocks(addingLoneFigureTo blocks: [TextBlock], ink: InkMap, pageSize: CGSize) -> [TextBlock] {
+        let width = PageColumns(blocks: blocks).extent(ofColumn: 0).width
+        let solids = blocks.filter { isSolid($0, bandWidth: width) }
+        let edges = [
+            CGRect(x: 0, y: 0.92 * pageSize.height, width: pageSize.width, height: 0.08 * pageSize.height),
+            CGRect(x: 0, y: 0, width: pageSize.width, height: 0.08 * pageSize.height),
+            CGRect(x: 0, y: 0, width: 0.04 * pageSize.width, height: pageSize.height),
+            CGRect(x: 0.96 * pageSize.width, y: 0, width: 0.04 * pageSize.width, height: pageSize.height)
+        ]
+        let pieces = ink.components(excluding: blocks.map(\.bounds) + edges).filter { $0.width >= 8 && $0.height >= 8 }
+        let free = { (rect: CGRect) in !solids.contains { $0.bounds.insetBy(dx: 4, dy: 4).intersects(rect) } }
+        let seeds = pieces.filter { $0.width >= 120 && $0.height >= 90 && $0.width <= 0.9 * pageSize.width && $0.height <= 0.6 * pageSize.height && free($0) }
+        guard seeds.count == 1, var bounds = seeds.first else { return blocks }
+        var grew = true
+        while grew {
+            grew = false
+            for piece in pieces where !bounds.contains(piece) && gap(piece, bounds) <= growReach && free(bounds.union(piece)) {
+                bounds = bounds.union(piece)
+                grew = true
+            }
+        }
+        var result = blocks.sorted { $0.order < $1.order }
+        for _ in 0..<3 {
+            let reach = bounds.insetBy(dx: -8, dy: -8)
+            let labels = result.filter { !solids.contains($0) && !inMargin($0, pageSize: pageSize) && $0.bounds.intersects(reach) && $0.text.count < 60 }
+            let grown = labels.reduce(bounds) { $0.union($1.bounds) }
+            guard grown != bounds, free(grown) else { break }
+            bounds = grown
+        }
+        let inside = { (block: TextBlock) in !solids.contains(block) && bounds.contains(CGPoint(x: block.bounds.midX, y: block.bounds.midY)) }
+        let index = result.firstIndex(where: inside) ?? result.firstIndex { $0.bounds.maxY < bounds.minY && !inMargin($0, pageSize: pageSize) } ?? result.count
+        let kept = result.enumerated().filter { !inside($0.element) }
+        let position = kept.filter { $0.offset < index }.count
+        result = kept.map(\.element)
+        result.insert(TextBlock(text: "", kind: .figure, bounds: bounds.insetBy(dx: -2, dy: -2), order: 0), at: position)
+        return result.enumerated().map { index, block in
+            TextBlock(text: block.text, kind: block.kind, bounds: block.bounds, order: index, scripts: block.scripts)
+        }
+    }
+
     private var seedReach: CGFloat { 80 }
     private var growReach: CGFloat { 30 }
 

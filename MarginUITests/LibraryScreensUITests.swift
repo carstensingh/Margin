@@ -52,21 +52,29 @@ final class LibraryScreensUITests: MarginUITestCase {
         XCTAssertTrue(app.staticTexts["Remove this paper?"].waitForExistence(timeout: 10), "Remove confirmation title missing")
         shot("04c Remove confirmation from Library")
         dump("04c Remove confirmation tree")
-        if app.buttons["Cancel"].exists {
-            app.buttons["Cancel"].tap()
-        } else {
-            note("04c Cancel", "no Cancel button in the dialog")
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
-        }
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5), "04c needs a separate Cancel")
+        note("04c frames", "remove \(app.buttons["Remove"].frame) cancel \(app.buttons["Cancel"].frame)")
+        app.buttons["Cancel"].tap()
         Thread.sleep(forTimeInterval: 1)
         XCTAssertTrue(card(.math).waitForExistence(timeout: 5))
         openMenu(of: .math)
         app.buttons["Remove"].tap()
         XCTAssertTrue(app.staticTexts["Remove this paper?"].waitForExistence(timeout: 10))
-        app.buttons["Remove"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1)
+        let confirm = app.sheets.buttons["Remove"].exists ? app.sheets.buttons["Remove"] : app.buttons.matching(NSPredicate(format: "label == 'Remove'")).allElementsBoundByIndex.last ?? app.buttons["Remove"]
+        confirm.tap()
         XCTAssertTrue(card(.math).waitForNonExistence(timeout: 10), "Paper still shown after Remove")
         XCTAssertTrue(row("Unshelved, 4 papers").waitForExistence(timeout: 10))
         shot("01 Library after removing a paper")
+    }
+
+    private func pickSort(_ title: String) {
+        let current = app.buttons.matching(NSPredicate(format: "label IN {'Date added', 'Title', 'Year'}")).allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY }
+        current?.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        let items = app.buttons.matching(NSPredicate(format: "label == %@", title)).allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }
+        items.last?.tap()
+        Thread.sleep(forTimeInterval: 0.8)
     }
 
     func testShelfDetailFiltersAndSort() {
@@ -96,6 +104,8 @@ final class LibraryScreensUITests: MarginUITestCase {
         XCTAssertEqual(app.cells.count, 0, "Highlighted filter should hide papers without highlights")
         shot("02 Shelf detail no matches")
         app.buttons["Highlighted"].tap()
+        pickSort("Title")
+        pickSort("Date added")
         app.buttons["Date added"].tap()
         XCTAssertTrue(app.buttons["Title"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Year"].exists)
@@ -217,10 +227,11 @@ final class LibraryScreensUITests: MarginUITestCase {
         let doi = row("DOI")
         note("04 DOI row", doi.exists ? doi.label : "missing")
         if doi.exists, !doi.label.hasSuffix("Add") {
-            doi.tap()
+            app.buttons["Copy DOI"].tap()
             Thread.sleep(forTimeInterval: 0.4)
-            shot("04 DOI row after tap")
-            note("04 DOI row label after tap", doi.label)
+            shot("04 DOI row after copy")
+            note("04 DOI row label after copy", doi.label)
+            Thread.sleep(forTimeInterval: 2)
         }
         row("Authors").tap()
         XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 10), "Field editor did not open")
@@ -234,11 +245,8 @@ final class LibraryScreensUITests: MarginUITestCase {
         app.buttons["Remove from library"].tap()
         XCTAssertTrue(app.staticTexts["Remove this paper?"].waitForExistence(timeout: 10), "04c title missing")
         shot("04c Remove confirmation")
-        if app.buttons["Cancel"].exists {
-            app.buttons["Cancel"].tap()
-        } else {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
-        }
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5), "04c needs a separate Cancel")
+        app.buttons["Cancel"].tap()
         Thread.sleep(forTimeInterval: 1)
         app.buttons["Open"].tap()
         XCTAssertTrue(app.buttons["Reading"].waitForExistence(timeout: 30), "Open did not push the reader")
@@ -285,7 +293,7 @@ final class LibraryScreensUITests: MarginUITestCase {
         shot("04d Edit field, Year")
         app.buttons["Save"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '1951'")).firstMatch.waitForExistence(timeout: 10), "Edited year not shown")
-        XCTAssertTrue(app.staticTexts["Edited"].waitForExistence(timeout: 5), "Source badge should read Edited after an edit")
+        XCTAssertTrue(app.staticTexts["Details source: Edited"].waitForExistence(timeout: 5), "Source badge should read Edited after an edit")
         shot("04 Paper info after edit")
         dump("04 Paper info after edit tree")
         app.buttons["Remove from library"].tap()
@@ -296,13 +304,70 @@ final class LibraryScreensUITests: MarginUITestCase {
         XCTAssertTrue(card(.scanned).waitForNonExistence(timeout: 10))
     }
 
+    func testPaperInfoDOIRows() {
+        launch()
+        openMenu(of: .ecology)
+        app.buttons["Paper info"].tap()
+        XCTAssertTrue(app.buttons["Open"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        let find = app.buttons["Find Information from DOI"]
+        let doi = row("DOI")
+        XCTAssertTrue(doi.label.contains("10.1002/ece3.7201"), "DOI row should show the DOI found in the PDF: \(doi.label)")
+        XCTAssertTrue(find.exists, "Find Information from DOI row missing")
+        XCTAssertTrue(find.isEnabled, "Find Information from DOI should be active with a DOI")
+        frames("04 DOI rows frames", of: ["doi": doi, "find": find, "added": app.staticTexts["Added"], "authors": row("Authors")])
+        XCTAssertEqual(doi.frame.height, 44, accuracy: 1)
+        XCTAssertEqual(find.frame.height, 44, accuracy: 1)
+        XCTAssertEqual(find.frame.width, doi.frame.width, accuracy: 1)
+        XCTAssertEqual(find.frame.minX, doi.frame.minX, accuracy: 1)
+        XCTAssertEqual(doi.frame.minY - row("Authors").frame.minY, 132, accuracy: 1)
+        XCTAssertEqual(find.frame.minY - doi.frame.minY, 132, accuracy: 1)
+        XCTAssertEqual(app.staticTexts["Added"].frame.midY, find.frame.minY - 22, accuracy: 2)
+        XCTAssertTrue(app.staticTexts["Details source: From PDF"].exists)
+        shot("04 Paper info, DOI and Find Information rows")
+        let copy = app.buttons["Copy DOI"]
+        XCTAssertTrue(copy.exists, "Copy target missing on the DOI row")
+        XCTAssertEqual(copy.frame.width, 44, accuracy: 1)
+        XCTAssertEqual(copy.frame.height, 44, accuracy: 1)
+        copy.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Copied'")).firstMatch.waitForExistence(timeout: 3), "The copy icon should copy")
+        XCTAssertFalse(app.buttons["Save"].exists, "The copy icon must not open the editor")
+        Thread.sleep(forTimeInterval: 2)
+        row("DOI").tap()
+        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 10), "A tap on the DOI row should open the editor")
+        XCTAssertEqual(app.textFields.firstMatch.value as? String, "10.1002/ece3.7201")
+        shot("04d Edit field, DOI")
+        app.buttons["Cancel"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        backButton().tap()
+        XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 10))
+
+        openMenu(of: .scanned)
+        app.buttons["Paper info"].tap()
+        XCTAssertTrue(app.buttons["Open"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(row("DOI").label.hasSuffix("Add"), "DOI row should read Add without a DOI")
+        XCTAssertFalse(find.isEnabled, "Find Information from DOI should be dimmed without a DOI")
+        shot("04b Paper info, no DOI")
+        row("DOI").tap()
+        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        app.typeText("10.1234/hand.5")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '10.1234/hand.5'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Details source: From file name"].exists, "A DOI entered by hand should keep the source badge")
+        XCTAssertFalse(app.staticTexts["Details source: Edited"].exists)
+        XCTAssertTrue(find.isEnabled, "Find Information from DOI should be active after a DOI is entered")
+        shot("04b Paper info, DOI entered by hand")
+    }
+
     func testImportFromFiles() {
         launch()
         app.buttons["Import"].tap()
         let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'qa-import-sample'")).firstMatch
         if !file.waitForExistence(timeout: 15) {
             shot("03 File picker, first view")
-            let browse = app.buttons["Browse"]
+            let browse = app.buttons.matching(NSPredicate(format: "label == 'Browse'")).firstMatch
             if browse.exists { browse.tap() }
             if !file.waitForExistence(timeout: 5), browse.exists { browse.tap() }
             let local = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'On My iPhone'")).firstMatch
@@ -314,7 +379,8 @@ final class LibraryScreensUITests: MarginUITestCase {
             XCTFail("Sample PDF not found in the file picker")
             return
         }
-        file.tap()
+        Thread.sleep(forTimeInterval: 1)
+        file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let open = app.buttons["Open"]
         if open.waitForExistence(timeout: 3) { open.tap() }
         XCTAssertTrue(app.buttons["Add to library"].waitForExistence(timeout: 30), "Import sheet did not appear")
@@ -341,7 +407,8 @@ final class LibraryScreensUITests: MarginUITestCase {
         shot("01 Library after import")
         app.buttons["Import"].tap()
         if file.waitForExistence(timeout: 15) {
-            file.tap()
+            Thread.sleep(forTimeInterval: 1)
+            file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             if open.waitForExistence(timeout: 3) { open.tap() }
             let duplicate = app.staticTexts["This paper is already in your library"]
             if !duplicate.waitForExistence(timeout: 10), app.buttons["Add to library"].exists {

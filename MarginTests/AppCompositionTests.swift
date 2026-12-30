@@ -40,6 +40,15 @@ struct AppCompositionTests {
         }
         #expect(attempts.withLock { $0 } == 2)
     }
+    @Test @MainActor func testHostUsesThrowawayStorage() {
+        let locations = AppContainer().locations
+        let temporary = FileManager.default.temporaryDirectory.standardizedFileURL.path
+        #expect(locations.defaultsSuiteName == "com.carstensingh.margin.uitest")
+        #expect(locations.papersDirectory.standardizedFileURL.path.hasPrefix(temporary))
+        #expect(locations.inboxDirectory.standardizedFileURL.path.hasPrefix(temporary))
+        #expect(locations.textCacheRoot.standardizedFileURL.path.hasPrefix(temporary))
+        #expect(StorageLocations.live.defaultsSuiteName == nil)
+    }
 }
 
 struct AppRoutingTests {

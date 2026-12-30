@@ -11,12 +11,24 @@ struct ReaderView: View {
                 view.id(model.viewToken)
             }
         }
+        .ignoresSafeArea(.keyboard)
+        .onAppear { Task { await model.reloadHighlights() } }
+        .onChange(of: model.showsHighlights) { _, shown in
+            if !shown { Task { await model.reloadHighlights() } }
+        }
         .overlay(alignment: .top) { topChrome }
         .overlay(alignment: .bottom) { toolbar }
         .overlay { menu }
+        .overlay { popup }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $model.showsControls) {
             ReaderControlsSheet(model: model)
+        }
+        .sheet(isPresented: $model.showsOutline) {
+            model.outlineSheet()
+        }
+        .sheet(isPresented: $model.showsFigures) {
+            FiguresSheet(entries: model.figureEntries, thumbnail: { await model.thumbnail(of: $0) }) { model.openFigure($0) }
         }
         .sheet(item: $model.note) { note in
             HighlightNoteSheet(model: note)
@@ -28,6 +40,9 @@ struct ReaderView: View {
         }
         .alert(model.failure?.title ?? "", isPresented: failureShown) {
             Button("OK") { model.dismissFailure() }
+        }
+        .alert(model.notice?.title ?? "", isPresented: noticeShown) {
+            Button("OK") { model.dismissNotice() }
         }
         .task { await model.open() }
         .task { await model.observeHighlights() }
@@ -43,6 +58,12 @@ struct ReaderView: View {
         })
     }
 
+    private var noticeShown: Binding<Bool> {
+        Binding(get: { model.notice != nil }, set: { shown in
+            if !shown { model.dismissNotice() }
+        })
+    }
+
     private var topChrome: some View {
         ZStack {
             HStack {
@@ -52,7 +73,7 @@ struct ReaderView: View {
                 Spacer()
                 ReaderGlassButton(
                     symbol: model.bookmark == nil ? "bookmark" : "bookmark.fill",
-                    label: "Bookmark",
+                    label: model.bookmark == nil ? "Place bookmark" : "Move bookmark here",
                     tint: model.bookmark == nil ? ReadingStyle.inkPrimary : ReadingStyle.accent
                 ) {
                     Task { await model.placeBookmark() }
@@ -68,13 +89,14 @@ struct ReaderView: View {
         .padding(.top, 6)
     }
 
+    static let chromeBottom: CGFloat = 112
+
     private var menu: some View {
         GeometryReader { proxy in
             if let selection = model.selection {
                 let size = HighlightMenu.size
-                let above = selection.frame.minY - 4 - size.height / 2
-                let below = selection.frame.maxY + 20 + size.height / 2
-                let half = size.width / 2 + AppStyle.Spacing.screenGutter
+                let above = selection.frame.minY - selection.gapAbove - size.height / 2
+                let below = selection.frame.maxY + selection.gapBelow + size.height / 2
                 HighlightMenu(
                     onColor: { color in Task { await model.highlightSelection(color) } },
                     onNote: { Task { await model.noteSelection() } },
@@ -82,20 +104,35 @@ struct ReaderView: View {
                 )
                 .fixedSize()
                 .position(
-                    x: min(max(selection.frame.midX, half), max(proxy.size.width - half, half)),
-                    y: above - size.height / 2 > proxy.safeAreaInsets.top + ReadingStyle.pillHeight + 12 ? above : below
+                    x: proxy.size.width / 2,
+                    y: above - size.height / 2 > ReaderView.chromeBottom + 12 ? above : below
                 )
             }
         }
         .ignoresSafeArea()
     }
 
+    @ViewBuilder private var popup: some View {
+        if let shown = model.popup {
+            ReferencePopupView(
+                popup: shown,
+                face: model.readingFace,
+                load: { await model.popupImage() },
+                onClose: { model.closePopup() },
+                onGo: { model.goToReference() }
+            )
+        }
+    }
+
     private var toolbar: some View {
         ReaderToolbar(
+            outlineEnabled: model.outlineEnabled,
+            figuresEnabled: model.figuresEnabled,
             onLibrary: { model.leave() },
+            onOutline: { model.showsOutline = true },
             onBookmark: { model.jumpToBookmark() },
             onHighlights: { model.showHighlights() },
-            onFigures: {},
+            onFigures: { model.showFigures() },
             onReading: { model.showsControls = true }
         )
         .padding(.horizontal, 16)

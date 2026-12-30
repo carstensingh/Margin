@@ -34,9 +34,8 @@ actor CrossrefClient: MetadataLookup {
         self.adapter = adapter
     }
 
-    static func userAgent(version: String, projectURL: String? = nil) -> String {
-        guard let projectURL else { return "Margin/\(version) (iOS)" }
-        return "Margin/\(version) (iOS; +\(projectURL))"
+    static func userAgent(version: String) -> String {
+        "Margin/\(version) (iOS)"
     }
 
     func lookup(doi: String) async throws -> PaperMetadata {
@@ -53,6 +52,9 @@ actor CrossrefClient: MetadataLookup {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled || Task.isCancelled {
+                throw CancellationError()
+            }
             throw CrossrefError.offline
         }
         guard let http = response as? HTTPURLResponse else {
@@ -95,7 +97,7 @@ actor CrossrefClient: MetadataLookup {
         do {
             try await Task.sleep(for: remaining)
         } catch {
-            throw CrossrefError.offline
+            throw CancellationError()
         }
         self.blockedUntil = nil
     }
@@ -106,7 +108,7 @@ actor CrossrefClient: MetadataLookup {
             return adapter.metadata(from: envelope.message)
         } catch {
             Logger(subsystem: "com.carstensingh.margin", category: "metadata")
-                .error("Crossref reply not decoded for DOI \(doi, privacy: .public)")
+                .error("Crossref reply not decoded for DOI \(doi, privacy: .private)")
             throw CrossrefError.decoding
         }
     }

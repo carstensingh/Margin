@@ -14,6 +14,8 @@ enum PageBackground: Sendable {
 struct PageSelection: Sendable, Equatable {
     var text: String
     var rects: [CGRect]
+    var before = ""
+    var after = ""
 }
 
 actor PageImageRenderer {
@@ -39,8 +41,27 @@ actor PageImageRenderer {
 
     func rects(of anchor: TextAnchor, page index: Int, of url: URL) -> [CGRect] {
         guard let page = page(index, of: url), let string = page.string else { return [] }
-        guard let range = TextAnchorService().range(of: anchor, in: string) else { return [] }
+        guard let range = TextAnchorService().range(of: anchor, in: string) else {
+            return interruptedRanges(of: anchor, in: string).flatMap { lineRects(page.selection(for: NSRange($0, in: string)), on: page) }
+        }
         return lineRects(page.selection(for: NSRange(range, in: string)), on: page)
+    }
+
+    private func interruptedRanges(of anchor: TextAnchor, in string: String, reach: Int = 400) -> [Range<String.Index>] {
+        let service = TextAnchorService()
+        let words = anchor.quoted.split(whereSeparator: \.isWhitespace)
+        guard words.count >= 4 else { return [] }
+        for count in stride(from: words.count - 1, through: 2, by: -1) {
+            let head = TextAnchor(quoted: words[..<count].joined(separator: " "), before: anchor.before, after: "", pageIndex: anchor.pageIndex)
+            guard let first = service.range(of: head, in: string) else { continue }
+            let rest = String(string[first.upperBound...].prefix(reach))
+            let tail = TextAnchor(quoted: words[count...].joined(separator: " "), before: "", after: anchor.after, pageIndex: anchor.pageIndex)
+            guard let found = service.range(of: tail, in: rest) else { continue }
+            let lower = string.index(first.upperBound, offsetBy: rest.distance(from: rest.startIndex, to: found.lowerBound))
+            let upper = string.index(first.upperBound, offsetBy: rest.distance(from: rest.startIndex, to: found.upperBound))
+            return [first, lower..<upper]
+        }
+        return []
     }
 
     func selection(page index: Int, of url: URL, from start: CGPoint, to end: CGPoint?) -> PageSelection? {
@@ -55,7 +76,18 @@ actor PageImageRenderer {
         }
         let rects = lineRects(found, on: page)
         guard let text = found?.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !rects.isEmpty else { return nil }
-        return PageSelection(text: text, rects: rects)
+        var picked = PageSelection(text: text, rects: rects)
+        let count = found?.numberOfTextRanges(on: page) ?? 0
+        if count > 0, let found, let whole = page.string as NSString? {
+            let first = found.range(at: 0, on: page)
+            let last = found.range(at: count - 1, on: page)
+            if first.location != NSNotFound, last.location != NSNotFound, NSMaxRange(last) <= whole.length {
+                let lead = max(first.location - 160, 0)
+                picked.before = whole.substring(with: NSRange(location: lead, length: first.location - lead))
+                picked.after = whole.substring(with: NSRange(location: NSMaxRange(last), length: min(160, whole.length - NSMaxRange(last))))
+            }
+        }
+        return picked
     }
 
     private func lineRects(_ selection: PDFSelection?, on page: PDFPage) -> [CGRect] {

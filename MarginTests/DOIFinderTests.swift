@@ -23,8 +23,31 @@ struct DOIFinderTests {
 
     @Test func lineWrappedDOIsAreJoined() {
         #expect(DOIPattern.firstDOI(in: "https://doi.org/10.1038/s41586-024-\n07123-4 Published") == "10.1038/s41586-024-07123-4")
-        #expect(DOIPattern.firstDOI(in: "doi: 10.3389/\n  fpsyg.2022.\n909558\nFrontiers") == "10.3389/fpsyg.2022.909558")
+        #expect(DOIPattern.firstDOI(in: "doi: 10.3389/\n  fpsyg.2022.909558\nFrontiers") == "10.3389/fpsyg.2022.909558")
         #expect(DOIPattern.firstDOI(in: "doi: 10.1002/ece3.7201\nReceived 4 May") == "10.1002/ece3.7201")
+    }
+
+    @Test func aDOIEndingASentenceAtALineEndStopsThere() {
+        #expect(DOIPattern.firstDOI(in: "Available at 10.1002/ece3.7201.\nSeeds were collected") == "10.1002/ece3.7201")
+        #expect(DOIPattern.firstDOI(in: "doi: 10.1002/ece3.7201. \nReceived 4 May") == "10.1002/ece3.7201")
+    }
+
+    @Test func aWrappedDOIWithASpaceBeforeTheBreakIsJoined() {
+        #expect(DOIPattern.firstDOI(in: "https://doi.org/10.3389/ \nfpsyg.2022.909558 Frontiers") == "10.3389/fpsyg.2022.909558")
+        #expect(DOIPattern.firstDOI(in: "doi 10.1016/j.cub-\t\n2021.01.001") == "10.1016/j.cub-2021.01.001")
+    }
+
+    @Test(arguments: [
+        "https://doi.org/10.1002/ece3.7201", "http://dx.doi.org/10.1002/ece3.7201", "doi:10.1002/ece3.7201",
+        "DOI: 10.1002/ece3.7201.", "  10.1002/ ece3.7201\n", "10.1002/ece3.7201"
+    ])
+    func aHandEnteredDOIIsNormalized(text: String) {
+        #expect(DOIPattern.normalized(text) == "10.1002/ece3.7201")
+    }
+
+    @Test func anEmptyHandEnteredDOIIsNone() {
+        #expect(DOIPattern.normalized("  ") == nil)
+        #expect(DOIPattern.normalized("doi:") == nil)
     }
 
     @Test func textWithoutADOIGivesNone() {

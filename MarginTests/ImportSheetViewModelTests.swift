@@ -57,6 +57,49 @@ struct ImportSheetViewModelTests {
         #expect(paper.metadataSource == .edited)
     }
 
+    @Test func anEditInTheSheetKeepsTheFoundDOIAndTheLookedUpDetails() async throws {
+        let environment = try LibraryTestEnvironment()
+        await environment.lookup.script(.success(.kelp))
+        let url = try SamplePDF.write(title: "Kelp draft", text: "Kelp https://doi.org/10.1002/ece3.7201")
+        let model = try sheet(environment, url)
+        model.year = "2019"
+
+        let id = try await model.add()
+
+        let paper = try await environment.paper(id) { $0.journal != nil }
+        #expect(paper.doi == "10.1002/ece3.7201")
+        #expect(paper.year == 2019)
+        #expect(paper.title == "Kelp forest collapse and urchin barrens")
+        #expect(paper.authors == ["Scott D. Ling", "Craig R. Johnson"])
+        #expect(paper.journal == "Nature")
+        #expect(paper.metadataSource == .edited)
+    }
+
+    @Test func aDOITypedInTheSheetIsNormalizedAndOtherFieldsStay() async throws {
+        let environment = try LibraryTestEnvironment()
+        let model = try sheet(environment, try SamplePDF.write(title: "Kelp collapse"))
+        model.doi = "https://doi.org/10.1111/gcb.1."
+
+        let id = try await model.add()
+
+        let paper = try await environment.paper(id)
+        #expect(paper.doi == "10.1111/gcb.1")
+        #expect(paper.title == "Kelp collapse")
+        #expect(paper.metadataSource == .pdfAttributes)
+    }
+
+    @Test func anInvalidDOITypedInTheSheetIsNotSaved() async throws {
+        let environment = try LibraryTestEnvironment()
+        let model = try sheet(environment, try SamplePDF.write(title: "Kelp collapse"))
+        model.doi = "abc"
+
+        let id = try await model.add()
+
+        let paper = try await environment.paper(id)
+        #expect(paper.doi == nil)
+        #expect(paper.title == "Kelp collapse")
+    }
+
     @Test func addPlacesThePaperOnTheChosenAndNewShelves() async throws {
         let environment = try LibraryTestEnvironment()
         let marine = try await environment.repositories.shelves.insert(name: "Marine ecology")

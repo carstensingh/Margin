@@ -206,4 +206,39 @@ import Testing
 
         #expect(one != two)
     }
+
+    @Test func anAnchorStillResolvesAfterAnExtractorVersionBumpReExtractsThePage() async throws {
+        let bundle = try #require(Bundle(identifier: "com.carstensingh.margin.tests"))
+        let url = try #require(bundle.url(forResource: "01-two-column-ecology", withExtension: "pdf", subdirectory: "PDFs"))
+        let paper = DocumentHandle(paperID: PaperID(), fileURL: url)
+        let service = TextAnchorService()
+        let old = try await CachingTextExtractor(wrapping: TextExtractionChain.make(), store: store, extractorVersion: TextExtractionVersion.current)
+            .extract(page: 6, of: paper)
+        let prose = TextAnchorService.readable(old).filter { $0.kind == .paragraph && $0.text.split(separator: " ").count >= 30 }
+        let block = try #require(prose.isEmpty ? nil : prose[prose.count / 2])
+        let quote = block.text.split(separator: " ")[8..<20].joined(separator: " ")
+        let anchor = service.anchor(in: block.text, selected: try #require(block.text.range(of: quote)), pageIndex: 6)
+        let hash = try #require(try store.contentHashes(for: paper.paperID).first)
+        #expect(try store.extractorVersions(for: paper.paperID, contentHash: hash) == ["v\(TextExtractionVersion.current)"])
+
+        let counter = CountingChain()
+        let bumped = try await CachingTextExtractor(wrapping: counter, store: store, extractorVersion: TextExtractionVersion.current + 1)
+            .extract(page: 6, of: paper)
+        #expect(await counter.pages == [6])
+        #expect(try store.extractorVersions(for: paper.paperID, contentHash: hash) == ["v\(TextExtractionVersion.current + 1)"])
+        guard case .exact = service.resolve(anchor, in: bumped) else {
+            Issue.record("Anchor did not resolve exactly after the version bump")
+            return
+        }
+    }
+}
+
+private actor CountingChain: TextExtracting {
+    private(set) var pages: [Int] = []
+    private let chain = TextExtractionChain.make()
+
+    func extract(page: Int, of document: DocumentHandle) async throws -> PageText {
+        pages.append(page)
+        return try await chain.extract(page: page, of: document)
+    }
 }

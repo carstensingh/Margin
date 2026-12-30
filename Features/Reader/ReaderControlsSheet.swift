@@ -153,7 +153,7 @@ struct ReaderControlsSheet: View {
                 }
                 .buttonStyle(.plain)
                 Button {
-                    model.jumpToBookmark()
+                    model.returnToBookmark()
                     model.showsControls = false
                 } label: {
                     Text("Jump back")

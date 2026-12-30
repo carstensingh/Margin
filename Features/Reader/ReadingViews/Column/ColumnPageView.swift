@@ -1,5 +1,6 @@
-// Shows the rendered page scaled so one column fills the width, with the Next column pill.
+// Shows the rendered page scaled so one column fills the width, with the previous and step pills.
 import SwiftUI
+import UIKit
 
 private struct MarkKey: Equatable {
     var marks: [HighlightSnapshot]
@@ -7,11 +8,41 @@ private struct MarkKey: Equatable {
     var steps: Int
 }
 
+@MainActor
+final class ColumnTravel {
+    var offset: CGFloat = 0
+    var screen: CGFloat = 0
+    var landing: CGFloat = 0
+    var touched = false
+    var landings = 0
+}
+
+struct ColumnSelectionPress: UIGestureRecognizerRepresentable {
+    let onBegin: (CGPoint) -> Void
+    let onMove: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.4
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let point = context.converter.localLocation
+        switch recognizer.state {
+        case .began: onBegin(point)
+        case .changed: onMove(point)
+        default: break
+        }
+    }
+}
+
 struct ColumnPageView: View {
     let model: ColumnReadingModel
 
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var overscroll: CGFloat = 0
+    @State private var travel = ColumnTravel()
 
     private let stepThreshold: CGFloat = 56
 
@@ -44,8 +75,15 @@ struct ColumnPageView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if let label = model.stepLabel {
-                stepPill(label)
+                stepPill(label, back: false) { model.stepForward() }
                     .padding(.trailing, ReadingStyle.pillTrailing)
+                    .padding(.bottom, ReadingStyle.pillBottom)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if let label = model.previousLabel {
+                stepPill(label, back: true) { model.stepBackward() }
+                    .padding(.leading, ReadingStyle.pillTrailing)
                     .padding(.bottom, ReadingStyle.pillBottom)
             }
         }
@@ -85,6 +123,7 @@ struct ColumnPageView: View {
             .clipped()
             .accessibilityElement()
             .accessibilityLabel(model.regionText)
+            .accessibilityValue(model.marksSummary)
         }
         .scrollPosition($scroll)
         .scrollIndicators(.hidden)
@@ -99,7 +138,25 @@ struct ColumnPageView: View {
         } action: { _, distance in
             overscroll = distance
         }
+        .onScrollGeometryChange(for: CGSize.self) { geometry in
+            CGSize(width: (geometry.contentOffset.y + geometry.contentInsets.top).rounded(), height: geometry.containerSize.height)
+        } action: { _, seen in
+            travel.offset = seen.width
+            travel.screen = seen.height
+        }
         .onScrollPhaseChange { old, new in
+            if new == .interacting || new == .tracking {
+                if travel.landings != model.highlights.landings {
+                    travel.landings = model.highlights.landings
+                    travel.landing = travel.offset
+                }
+                travel.touched = true
+            }
+            if new == .idle, travel.touched {
+                travel.touched = false
+                let top = model.pageSize.height - (travel.offset + ReadingStyle.textGutter) / scale
+                model.scrolled(toTop: top, moved: travel.offset - travel.landing, screen: travel.screen)
+            }
             guard old == .interacting, new != .interacting else { return }
             if overscroll > stepThreshold {
                 model.stepForward()
@@ -115,15 +172,17 @@ struct ColumnPageView: View {
         }
         .onChange(of: model.stepCount, initial: true) {
             let top = (model.pageSize.height - (model.focus ?? region).maxY) * scale
-            scroll.scrollTo(y: max(top - ReadingStyle.textGutter, 0))
+            travel.landing = max(top - ReadingStyle.textGutter, 0)
+            travel.touched = false
+            scroll.scrollTo(y: travel.landing)
         }
     }
 
     private func place(_ rect: CGRect, scale: CGFloat) -> CGRect {
         CGRect(
-            x: rect.minX * scale,
+            x: rect.minX * scale - ReadingStyle.markOutset,
             y: (model.pageSize.height - rect.maxY) * scale,
-            width: rect.width * scale,
+            width: rect.width * scale + ReadingStyle.markOutset * 2,
             height: rect.height * scale
         )
     }
@@ -133,8 +192,7 @@ struct ColumnPageView: View {
             ForEach(model.marks) { mark in
                 ForEach(Array(mark.rects.enumerated()), id: \.offset) { _, rect in
                     let placed = place(rect, scale: scale)
-                    RoundedRectangle(cornerRadius: ReadingStyle.markRadius)
-                        .fill(AppStyle.highlight(mark.color))
+                    AppStyle.highlight(mark.color)
                         .frame(width: placed.width, height: placed.height)
                         .offset(x: placed.minX, y: placed.minY)
                         .onTapGesture { model.highlights.onTap(mark.id) }
@@ -142,8 +200,7 @@ struct ColumnPageView: View {
             }
             ForEach(Array(model.selectedRects.enumerated()), id: \.offset) { _, rect in
                 let placed = place(rect, scale: scale)
-                RoundedRectangle(cornerRadius: ReadingStyle.markRadius)
-                    .fill(ReadingStyle.accentSoft)
+                ReadingStyle.accent.opacity(ReadingStyle.pageSelectionOpacity)
                     .frame(width: placed.width, height: placed.height)
                     .offset(x: placed.minX, y: placed.minY)
                     .allowsHitTesting(false)
@@ -151,51 +208,91 @@ struct ColumnPageView: View {
         }
         .frame(width: model.pageSize.width * scale, height: model.pageSize.height * scale, alignment: .topLeading)
         .blendMode(.multiply)
+        .overlay(alignment: .topLeading) { handles(scale: scale) }
+        .coordinateSpace(.named("column-page"))
         .environment(\.colorScheme, .light)
     }
 
-    private func selecting(scale: CGFloat) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.4)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .onChanged { value in
-                guard case .second(true, let drag) = value, let drag else { return }
-                let moved = abs(drag.translation.width) + abs(drag.translation.height) > 4
-                let point = pagePoint(moved ? drag.location : drag.startLocation, scale: scale)
-                Task {
-                    if moved {
-                        await model.extendSelection(to: point)
-                    } else {
-                        await model.beginSelection(at: point)
-                    }
-                }
+    @ViewBuilder private func handles(scale: CGFloat) -> some View {
+        if let first = model.selectedRects.first, let last = model.selectedRects.last {
+            let start = place(first, scale: scale)
+            let end = place(last, scale: scale)
+            let dot = ReadingStyle.handleDot
+            let stem = ReadingStyle.handleStem
+            ZStack(alignment: .topLeading) {
+                ReadingStyle.accent
+                    .frame(width: stem.width, height: start.height + stem.height)
+                    .offset(x: start.minX - stem.width / 2, y: start.minY - stem.height)
+                handle(scale: scale) { await model.moveSelectionStart(to: $0) }
+                    .position(x: start.minX, y: start.minY - stem.height - dot / 2)
+                ReadingStyle.accent
+                    .frame(width: stem.width, height: end.height + stem.height)
+                    .offset(x: end.maxX - stem.width / 2, y: end.minY)
+                handle(scale: scale) { await model.moveSelectionEnd(to: $0) }
+                    .position(x: end.maxX, y: end.maxY + stem.height + dot / 2)
             }
+            .frame(width: model.pageSize.width * scale, height: model.pageSize.height * scale, alignment: .topLeading)
+        }
+    }
+
+    private func handle(scale: CGFloat, move: @escaping (CGPoint) async -> Void) -> some View {
+        Circle()
+            .fill(ReadingStyle.accent)
+            .frame(width: ReadingStyle.handleDot, height: ReadingStyle.handleDot)
+            .frame(width: ReadingStyle.pillHeight, height: ReadingStyle.pillHeight)
+            .contentShape(.rect)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .named("column-page"))
+                    .onChanged { value in
+                        let point = pagePoint(value.location, scale: scale)
+                        Task { await move(point) }
+                    }
+                    .onEnded { _ in model.handleReleased() }
+            )
+    }
+
+    private func selecting(scale: CGFloat) -> ColumnSelectionPress {
+        ColumnSelectionPress { point in
+            let place = pagePoint(point, scale: scale)
+            Task { await model.beginSelection(at: place) }
+        } onMove: { point in
+            let place = pagePoint(point, scale: scale)
+            Task { await model.extendSelection(to: place) }
+        }
     }
 
     private func pagePoint(_ point: CGPoint, scale: CGFloat) -> CGPoint {
         CGPoint(x: point.x / scale, y: model.pageSize.height - point.y / scale)
     }
 
-    private func stepPill(_ label: String) -> some View {
-        Button {
-            model.stepForward()
-        } label: {
+    private func stepPill(_ label: String, back: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 2) {
+                if back {
+                    chevron("chevron.left")
+                }
                 Text(label)
                     .font(.caption)
                     .foregroundStyle(ReadingStyle.inkSecondary)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(ReadingStyle.inkPrimary.opacity(0.6))
-                    .frame(width: ReadingStyle.iconSize, height: ReadingStyle.iconSize)
+                if !back {
+                    chevron("chevron.right")
+                }
             }
-            .padding(.leading, 17)
-            .padding(.trailing, 9)
+            .padding(.leading, back ? 9 : 17)
+            .padding(.trailing, back ? 17 : 9)
             .frame(height: ReadingStyle.pillHeight)
             .background(ReadingStyle.glass, in: .capsule)
             .overlay(Capsule().strokeBorder(ReadingStyle.hairline, lineWidth: 1))
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+    }
+
+    private func chevron(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(ReadingStyle.inkPrimary.opacity(0.6))
+            .frame(width: ReadingStyle.iconSize, height: ReadingStyle.iconSize)
     }
 
     private func fade(from edge: UnitPoint, height: CGFloat) -> some View {

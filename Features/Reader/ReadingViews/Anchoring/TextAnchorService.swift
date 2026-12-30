@@ -80,7 +80,7 @@ struct TextAnchorService: TextAnchoring {
                 limit = blockIndex(of: anchor, in: page).map { $0 + 1 } ?? 0
             }
             if let heading = blocks.prefix(limit).last(where: Self.isSection) {
-                return heading.text
+                return Self.sectionLabel(heading.text)
             }
         }
         return nil
@@ -98,7 +98,7 @@ struct TextAnchorService: TextAnchoring {
         find(anchor, in: text)?.range
     }
 
-    func find(_ anchor: TextAnchor, in text: String) -> (range: Range<String.Index>, exact: Bool)? {
+    func find(_ anchor: TextAnchor, in text: String) -> (range: Range<String.Index>, exact: Bool, score: Int)? {
         let hay = normalized(text)
         guard let found = locate(anchor, in: hay), !found.range.isEmpty else { return nil }
         let lower = hay.offsets[found.range.lowerBound]
@@ -107,7 +107,7 @@ struct TextAnchorService: TextAnchoring {
             let start = text.index(text.startIndex, offsetBy: lower, limitedBy: text.endIndex),
             let end = text.index(text.startIndex, offsetBy: upper, limitedBy: text.endIndex)
         else { return nil }
-        return (start..<end, found.exact)
+        return (start..<end, found.exact, found.score)
     }
 
     func matches(_ anchor: TextAnchor, text: String) -> Bool {
@@ -123,14 +123,29 @@ struct TextAnchorService: TextAnchoring {
         )
     }
 
-    func anchor(quoting text: String, on page: PageText) -> TextAnchor {
+    func anchor(quoting text: String, before: String = "", after: String = "", on page: PageText) -> TextAnchor {
         let flowed = Self.flowed(page)
-        let loose = TextAnchor(quoted: text, before: "", after: "", pageIndex: page.pageIndex)
+        let loose = TextAnchor(quoted: text, before: before, after: after, pageIndex: page.pageIndex)
         guard let range = range(of: loose, in: flowed) else {
-            let plain = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let plain = normalized(text).characters.isEmpty ? "" : Self.unwrapped(text)
             return TextAnchor(quoted: plain, before: "", after: "", pageIndex: page.pageIndex)
         }
         return anchor(in: flowed, selected: range, pageIndex: page.pageIndex)
+    }
+
+    static func unwrapped(_ text: String) -> String {
+        var result = ""
+        for line in text.split(whereSeparator: \.isNewline) {
+            let words = line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !words.isEmpty else { continue }
+            if result.hasSuffix("-") {
+                result.removeLast()
+            } else if !result.isEmpty {
+                result += " "
+            }
+            result += words
+        }
+        return result
     }
 
     static func flowed(_ page: PageText) -> String {
@@ -153,11 +168,75 @@ struct TextAnchorService: TextAnchoring {
         return TextAnchor(quoted: quoted, before: "", after: Self.firstWords(text[end...], words), pageIndex: pageIndex)
     }
 
+    func anchor(at offset: Int, in text: String, pageIndex: Int, words: Int = 10) -> TextAnchor {
+        guard offset > 0, var start = text.index(text.startIndex, offsetBy: offset, limitedBy: text.endIndex), start < text.endIndex else {
+            return anchor(forStartOf: text, pageIndex: pageIndex, words: words)
+        }
+        while start > text.startIndex, !text[text.index(before: start)].isWhitespace {
+            start = text.index(before: start)
+        }
+        guard start > text.startIndex else { return anchor(forStartOf: text, pageIndex: pageIndex, words: words) }
+        let quoted = Self.firstWords(text[start...], words)
+        let end = text.index(start, offsetBy: quoted.count)
+        return TextAnchor(
+            quoted: quoted,
+            before: Self.lastWords(text[..<start], words),
+            after: Self.firstWords(text[end...], words),
+            pageIndex: pageIndex
+        )
+    }
+
+    func split(_ anchor: TextAnchor, across first: String, and second: String) -> (head: TextAnchor, tail: TextAnchor)? {
+        let words = anchor.quoted.split(whereSeparator: \.isWhitespace)
+        guard words.count >= 4, range(of: anchor, in: first) == nil else { return nil }
+        for count in stride(from: words.count - 2, through: 2, by: -1) {
+            let head = TextAnchor(quoted: words[..<count].joined(separator: " "), before: anchor.before, after: "", pageIndex: anchor.pageIndex)
+            guard range(of: head, in: first) != nil else { continue }
+            let tail = TextAnchor(quoted: words[count...].joined(separator: " "), before: "", after: anchor.after, pageIndex: anchor.pageIndex + 1)
+            if range(of: tail, in: second) != nil { return (head, tail) }
+        }
+        return nil
+    }
+
+    func estimatedRects(of anchor: TextAnchor, in page: PageText, lineHeight: CGFloat = 12) -> [CGRect] {
+        let joined = Self.pageString(page)
+        guard let found = range(of: anchor, in: joined.text) else { return [] }
+        let lower = joined.text.distance(from: joined.text.startIndex, to: found.lowerBound)
+        let upper = joined.text.distance(from: joined.text.startIndex, to: found.upperBound)
+        var rects: [CGRect] = []
+        for (block, start) in zip(Self.readable(page), joined.starts) {
+            let count = block.text.count
+            let from = max(lower, start) - start
+            let to = min(upper, start + count) - start
+            guard count > 0, from < to else { continue }
+            let lines = max((block.bounds.height / lineHeight).rounded(), 1)
+            let top = (CGFloat(from) / CGFloat(count) * lines).rounded(.down)
+            let bottom = (CGFloat(to) / CGFloat(count) * lines).rounded(.up)
+            let step = block.bounds.height / lines
+            rects.append(CGRect(x: block.bounds.minX, y: block.bounds.maxY - bottom * step, width: block.bounds.width, height: (bottom - top) * step))
+        }
+        return rects
+    }
+
+    func offset(of anchor: TextAnchor, in text: String) -> Int? {
+        range(of: anchor, in: text).map { text.distance(from: text.startIndex, to: $0.lowerBound) }
+    }
+
+    static func sectionLabel(_ heading: String) -> String {
+        heading.replacing(#/\s*[|\u{2223}\u{2502}\u{FF5C}]\s*/#, with: " ").trimmingCharacters(in: .whitespaces)
+    }
+
     static func isSection(_ block: TextBlock) -> Bool {
         guard block.kind == .heading else { return false }
-        let letters = block.text.filter(\.isLetter)
-        return letters.count >= 3 && letters.contains(where: \.isLowercase) && block.text.count <= 80
+        guard block.text.filter(\.isLetter).count >= 3, block.text.count <= 80 else { return false }
+        let words = block.text.lowercased().split { !$0.isLetter }.joined(separator: " ")
+        return !journalLabels.contains(words)
     }
+
+    private static let journalLabels: Set<String> = [
+        "open access", "original research", "original article", "original paper", "research article", "research paper",
+        "review", "review article", "article", "letter", "short communication", "brief report", "full paper", "communication"
+    ]
 
     static func readable(_ page: PageText) -> [TextBlock] {
         page.blocks.filter { $0.kind != .other && !$0.text.isEmpty }.sorted { $0.order < $1.order }
@@ -179,7 +258,7 @@ struct TextAnchorService: TextAnchoring {
         return (text, starts)
     }
 
-    private func locate(_ anchor: TextAnchor, in hay: NormalizedText) -> (range: Range<Int>, exact: Bool)? {
+    private func locate(_ anchor: TextAnchor, in hay: NormalizedText) -> (range: Range<Int>, exact: Bool, score: Int)? {
         let quote = normalized(anchor.quoted).characters
         guard !quote.isEmpty else { return nil }
         let whole = normalized(anchor.before + anchor.quoted + anchor.after)
@@ -190,17 +269,33 @@ struct TextAnchorService: TextAnchoring {
         while lower < upper, whole.characters[lower] == " " { lower += 1 }
         while upper > lower, whole.characters[upper - 1] == " " { upper -= 1 }
         if lower < upper, let position = Self.find(whole.characters, in: hay.characters) {
-            return ((position + lower)..<(position + upper), true)
+            return ((position + lower)..<(position + upper), true, Int.max)
         }
-        if let position = Self.find(quote, in: hay.characters) {
-            return (position..<(position + quote.count), false)
+        let before = normalized(anchor.before).characters
+        let after = normalized(anchor.after).characters
+        var best: (position: Int, score: Int)?
+        var from = 0
+        while let position = Self.find(quote, in: hay.characters, from: from) {
+            let score = Self.shared(hay.characters[..<position].reversed(), before.reversed())
+                + Self.shared(hay.characters[(position + quote.count)...], after)
+            if score > (best?.score ?? -1) { best = (position, score) }
+            from = position + 1
         }
-        return nil
+        return best.map { ($0.position..<($0.position + quote.count), false, $0.score) }
     }
 
-    private static func find(_ needle: [Character], in hay: [Character]) -> Int? {
+    private static func shared(_ first: some Sequence<Character>, _ second: some Sequence<Character>) -> Int {
+        var count = 0
+        for (one, other) in zip(first.drop { $0 == " " }, second.drop { $0 == " " }) {
+            guard one == other else { break }
+            count += 1
+        }
+        return count
+    }
+
+    private static func find(_ needle: [Character], in hay: [Character], from: Int = 0) -> Int? {
         guard let first = needle.first, needle.count <= hay.count else { return nil }
-        var index = 0
+        var index = from
         let last = hay.count - needle.count
         while index <= last {
             if hay[index] == first, hay[index..<(index + needle.count)].elementsEqual(needle) { return index }

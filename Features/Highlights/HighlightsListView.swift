@@ -67,7 +67,7 @@ struct HighlightsListView: View {
                 Button {
                     model.choose(color)
                 } label: {
-                    HighlightChip(color: color, isSelected: model.filter == color)
+                    HighlightChipTarget(color: color, isSelected: model.filter == color)
                 }
             }
             Spacer(minLength: 0)

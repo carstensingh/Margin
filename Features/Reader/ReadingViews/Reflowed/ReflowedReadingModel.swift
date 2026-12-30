@@ -31,6 +31,7 @@ struct ReflowedBreak: Equatable, Sendable {
 struct ReflowedJump: Equatable, Sendable {
     var id: String
     var token: Int
+    var character: Int?
 }
 
 private let floatingKinds: Set<BlockKind> = [.caption, .table, .figure, .footnote]
@@ -57,6 +58,10 @@ final class ReflowedReadingModel {
     @ObservationIgnored private var placedItems: [Int: [ReflowedItem]] = [:]
     @ObservationIgnored private var loading: Set<Int> = []
     @ObservationIgnored private var pinned: ReadingPosition?
+    @ObservationIgnored private var pinnedRegion: CGRect?
+    @ObservationIgnored private let textViews = NSMapTable<NSString, ReflowedMarkTextView>.strongToWeakObjects()
+    @ObservationIgnored private var landing: CGFloat?
+    @ObservationIgnored private var landings = 0
     @ObservationIgnored private var stitched: Set<[Int]> = []
     @ObservationIgnored private var visibleCrops: Set<String> = []
     @ObservationIgnored private var cropOrder: [String] = []
@@ -81,8 +86,25 @@ final class ReflowedReadingModel {
         self.events = events
     }
 
+    var face: ReadingFace {
+        appearance.face
+    }
+
+    func selectableText(of item: ReflowedItem) -> String? {
+        guard !item.isPage else { return nil }
+        switch item.kind {
+        case .paragraph, .caption, .footnote: return item.text
+        case .figure, .table: return item.caption
+        case .heading, .equation, .other: return nil
+        }
+    }
+
     var textScale: CGFloat {
         appearance.textScale
+    }
+
+    func openCrop(_ item: ReflowedItem) {
+        highlights.onCrop(ReadingCrop(kind: item.kind, pageIndex: item.pageIndex, bounds: item.bounds, caption: item.caption, text: item.text))
     }
 
     func requestColumnView(of item: ReflowedItem) {
@@ -110,34 +132,112 @@ final class ReflowedReadingModel {
 
     private func place(_ marks: [HighlightSnapshot], in loaded: [Int: [ReflowedItem]]) -> [String: [ReflowedMark]] {
         var result: [String: [ReflowedMark]] = [:]
-        let paragraphs = loaded.keys.sorted().flatMap { loaded[$0] ?? [] }.filter { $0.kind == .paragraph && !$0.isPage }
+        let paragraphs = loaded.keys.sorted().flatMap { loaded[$0] ?? [] }
         for mark in marks {
-            var loose: (id: String, mark: ReflowedMark)?
+            var loose: (id: String, mark: ReflowedMark, score: Int)?
             var exact: (id: String, mark: ReflowedMark)?
             for item in paragraphs where item.pageIndex == mark.anchor.pageIndex || item.breaks.contains(where: { $0.pageIndex == mark.anchor.pageIndex }) {
-                guard let found = anchors.find(mark.anchor, in: item.text) else { continue }
-                let drawn = ReflowedMark(id: mark.id, range: NSRange(found.range, in: item.text), color: mark.color)
+                guard let text = selectableText(of: item), let found = anchors.find(mark.anchor, in: text) else { continue }
+                let drawn = ReflowedMark(id: mark.id, range: NSRange(found.range, in: text), color: mark.color)
                 if found.exact {
                     exact = (item.id, drawn)
                     break
                 }
-                if loose == nil { loose = (item.id, drawn) }
+                if found.score > (loose?.score ?? -1) { loose = (item.id, drawn, found.score) }
             }
-            if let shown = exact ?? loose {
+            if exact == nil {
+                let page = mark.anchor.pageIndex
+                let near = paragraphs.filter { !$0.isPage && ($0.pageIndex == page || $0.pageIndex == page + 1 || $0.breaks.contains { $0.pageIndex == page }) }
+                let spread = spanning(mark, over: near)
+                if spread.count > 1 {
+                    for (id, drawn) in spread { result[id, default: []].append(drawn) }
+                    continue
+                }
+            }
+            if let shown = exact ?? loose.map({ (id: $0.id, mark: $0.mark) }) {
                 result[shown.id, default: []].append(shown.mark)
+            } else {
+                let page = mark.anchor.pageIndex
+                let near = paragraphs.filter { !$0.isPage && ($0.pageIndex == page || $0.breaks.contains { $0.pageIndex == page }) }
+                for (id, drawn) in pieces(of: mark, in: near) { result[id, default: []].append(drawn) }
             }
         }
         return result
     }
 
+    private func pieces(of mark: HighlightSnapshot, in near: [ReflowedItem]) -> [(String, ReflowedMark)] {
+        let words = mark.anchor.quoted.split(whereSeparator: \.isWhitespace)
+        let texts = near.compactMap { item in selectableText(of: item).map { (item.id, $0) } }
+        guard words.count >= 6, words.count <= 400, !texts.isEmpty else { return [] }
+        let locate = { (from: Int, count: Int) -> (String, ReflowedMark)? in
+            let probe = TextAnchor(quoted: words[from..<(from + count)].joined(separator: " "), before: "", after: "", pageIndex: mark.anchor.pageIndex)
+            for (id, text) in texts {
+                if let found = self.anchors.range(of: probe, in: text) {
+                    return (id, ReflowedMark(id: mark.id, range: NSRange(found, in: text), color: mark.color))
+                }
+            }
+            return nil
+        }
+        var drawn: [(String, ReflowedMark)] = []
+        var start = 0
+        while words.count - start >= 3 {
+            guard locate(start, 3) != nil else {
+                start += 1
+                continue
+            }
+            var low = 3
+            var high = words.count - start
+            while low < high {
+                let middle = (low + high + 1) / 2
+                if locate(start, middle) != nil { low = middle } else { high = middle - 1 }
+            }
+            if let piece = locate(start, low) { drawn.append(piece) }
+            start += low
+        }
+        return drawn
+    }
+
+    private func spanning(_ mark: HighlightSnapshot, over near: [ReflowedItem]) -> [(String, ReflowedMark)] {
+        var joined = ""
+        var count = 0
+        var spans: [(item: ReflowedItem, start: Int, length: Int)] = []
+        for item in near {
+            let text = selectableText(of: item) ?? (item.kind == .heading || item.kind == .other ? item.text : "")
+            guard !text.isEmpty else { continue }
+            if joined.hasSuffix("-") {
+                joined.removeLast()
+                count -= 1
+            } else if !joined.isEmpty {
+                joined += " "
+                count += 1
+            }
+            spans.append((item, count, text.count))
+            joined += text
+            count += text.count
+        }
+        guard let found = anchors.find(mark.anchor, in: joined) else { return [] }
+        let lower = joined.distance(from: joined.startIndex, to: found.range.lowerBound)
+        let upper = joined.distance(from: joined.startIndex, to: found.range.upperBound)
+        var drawn: [(String, ReflowedMark)] = []
+        for span in spans {
+            let from = max(lower, span.start) - span.start
+            let to = min(upper, span.start + span.length) - span.start
+            guard from < to, let text = selectableText(of: span.item) else { continue }
+            let start = text.index(text.startIndex, offsetBy: from)
+            let end = text.index(text.startIndex, offsetBy: to)
+            drawn.append((span.item.id, ReflowedMark(id: mark.id, range: NSRange(start..<end, in: text), color: mark.color)))
+        }
+        return drawn
+    }
+
     func select(_ range: NSRange?, frame: CGRect, in item: ReflowedItem) {
-        guard let range, let selected = Range(range, in: item.text), !selected.isEmpty else {
+        guard let text = selectableText(of: item), let range, let selected = Range(range, in: text), !selected.isEmpty else {
             highlights.deselect(source: item.id)
             return
         }
-        let offset = item.text.distance(from: item.text.startIndex, to: selected.lowerBound)
+        let offset = text.distance(from: text.startIndex, to: selected.lowerBound)
         let page = item.breaks.last { $0.offset <= offset }?.pageIndex ?? item.pageIndex
-        let anchor = anchors.anchor(in: item.text, selected: selected, pageIndex: page)
+        let anchor = anchors.anchor(in: text, selected: selected, pageIndex: page)
         let selection = ReadingSelection(source: item.id, anchor: anchor, frame: frame)
         guard highlights.selection != selection else { return }
         highlights.select(selection)
@@ -177,7 +277,33 @@ final class ReflowedReadingModel {
         pinned != nil
     }
 
+    func attach(_ view: ReflowedMarkTextView, to id: String) {
+        view.itemID = id
+        textViews.setObject(view, forKey: id as NSString)
+    }
+
+    private func textView(_ id: String) -> ReflowedMarkTextView? {
+        guard let view = textViews.object(forKey: id as NSString), view.itemID == id else { return nil }
+        return view
+    }
+
+    private var travel: (offset: CGFloat, screen: CGFloat)? {
+        for case let view as ReflowedMarkTextView in textViews.objectEnumerator() ?? NSEnumerator() {
+            if let travel = view.travel { return travel }
+        }
+        return nil
+    }
+
+    func land(_ jump: ReflowedJump) -> Bool {
+        guard let character = jump.character else { return true }
+        return textView(jump.id)?.scrollEnclosing(to: character) ?? false
+    }
+
     func userScrolled() {
+        if pinned != nil || landings != highlights.landings {
+            landings = highlights.landings
+            landing = travel?.offset
+        }
         pinned = nil
         jump = nil
     }
@@ -187,6 +313,12 @@ final class ReflowedReadingModel {
             highlights.scrollBegan()
         } else {
             highlights.scrollEnded()
+            guard pinned == nil else { return }
+            reportPosition()
+            if let landing, let travel, abs(travel.offset - landing) > travel.screen {
+                self.landing = nil
+                highlights.onLeftLanding()
+            }
         }
     }
 
@@ -234,6 +366,7 @@ final class ReflowedReadingModel {
     func scroll(to position: ReadingPosition) {
         let page = min(max(position.pageIndex, 0), max(paper.pageCount - 1, 0))
         pinned = ReadingPosition(pageIndex: page, anchor: position.anchor, mode: .reflowed)
+        pinnedRegion = highlights.takeFocus(page: page)
         assertPin()
         if items[page] == nil {
             Task { await load(page: page) }
@@ -243,7 +376,7 @@ final class ReflowedReadingModel {
     private func assertPin() {
         guard let pinned else { return }
         let id = itemID(for: pinned) ?? Self.placeholderID(pinned.pageIndex)
-        jump = ReflowedJump(id: id, token: (jump?.token ?? 0) + 1)
+        jump = ReflowedJump(id: id, token: (jump?.token ?? 0) + 1, character: character(of: pinned, in: id))
         guard id != topID else { return }
         topID = id
         reportPosition()
@@ -266,20 +399,45 @@ final class ReflowedReadingModel {
             .flatMap { item in item.blocks.map { PageRect(pageIndex: item.pageIndex, rect: $0.bounds) } + item.continuation }
     }
 
-    private func currentPosition() -> ReadingPosition? {
-        guard let topID else { return nil }
-        for (page, pageItems) in items {
-            if let item = pageItems.first(where: { $0.id == topID }) {
-                let anchor = item.isPage ? nil : anchors.anchor(forStartOf: item.text, pageIndex: page)
-                return ReadingPosition(pageIndex: page, anchor: anchor, mode: .reflowed)
-            }
+    private func item(_ id: String) -> ReflowedItem? {
+        for pageItems in items.values {
+            if let found = pageItems.first(where: { $0.id == id }) { return found }
         }
         return nil
     }
 
+    private func character(of position: ReadingPosition, in id: String) -> Int? {
+        guard let anchor = position.anchor, let item = item(id), item.kind == .paragraph, !item.isPage else { return nil }
+        guard let range = anchors.range(of: anchor, in: item.text) else { return nil }
+        let offset = range.lowerBound.utf16Offset(in: item.text)
+        return offset > 0 ? offset : nil
+    }
+
+    private func currentPosition() -> ReadingPosition? {
+        guard let topID else { return nil }
+        if let pinned, pinned.anchor != nil, itemID(for: pinned) == topID { return pinned }
+        guard let item = item(topID) else { return nil }
+        guard !item.isPage else { return ReadingPosition(pageIndex: item.pageIndex, anchor: nil, mode: .reflowed) }
+        if item.pageIndex == 0, pinned?.anchor == nil, (travel?.offset ?? 0) <= 1 { return ReadingPosition(pageIndex: 0, anchor: nil, mode: .reflowed) }
+        let top = item.kind == .paragraph ? textView(topID)?.topCharacter() ?? 0 : 0
+        guard top > 0, top < item.text.utf16.count else {
+            return ReadingPosition(pageIndex: item.pageIndex, anchor: anchors.anchor(forStartOf: item.text, pageIndex: item.pageIndex), mode: .reflowed)
+        }
+        let offset = item.text.distance(from: item.text.startIndex, to: String.Index(utf16Offset: top, in: item.text))
+        let page = item.breaks.last { $0.offset <= offset }?.pageIndex ?? item.pageIndex
+        return ReadingPosition(pageIndex: page, anchor: anchors.anchor(at: offset, in: item.text, pageIndex: page), mode: .reflowed)
+    }
+
     private func itemID(for position: ReadingPosition) -> String? {
-        guard let pageItems = items[position.pageIndex] else { return nil }
-        if let anchor = position.anchor, let match = pageItems.first(where: { anchors.matches(anchor, text: $0.text) }) {
+        let page = position.pageIndex
+        let carried = (items[page - 1] ?? []).filter { $0.breaks.contains { $0.pageIndex == page } }
+        guard let pageItems = items[page] else {
+            return position.anchor.flatMap { anchor in carried.first { anchors.matches(anchor, text: $0.text) }?.id }
+        }
+        if position == pinned, let region = pinnedRegion, let match = pageItems.first(where: { ($0.kind == .figure || $0.kind == .table) && $0.bounds.intersects(region) }) {
+            return match.id
+        }
+        if let anchor = position.anchor, let match = (pageItems + carried).first(where: { anchors.matches(anchor, text: $0.text) }) {
             return match.id
         }
         return pageItems.first?.id

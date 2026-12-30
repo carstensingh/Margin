@@ -6,12 +6,16 @@ struct RootView: View {
 
     var body: some View {
         switch coordinator.root {
-        case .library(let repositories):
+        case .library:
             NavigationStack(path: $coordinator.path) {
-                LibraryRootView(repositories: repositories, router: coordinator)
-                    .navigationDestination(for: AppRoute.self) { route in
-                        destination(for: route)
-                    }
+                if let library = coordinator.library {
+                    LibraryRootView(coordinator: library)
+                        .navigationDestination(for: AppRoute.self) { route in
+                            destination(for: route)
+                        }
+                } else {
+                    AppStyle.page.ignoresSafeArea()
+                }
             }
         case .storeFailure:
             StoreFailureView(retry: coordinator.retryStore)

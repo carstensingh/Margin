@@ -15,8 +15,8 @@ enum MetadataChain {
         return CrossrefMetadataHandler(lookup: lookup, next: local)
     }
 
-    static func liveLookup(projectURL: String? = nil) -> any MetadataLookup {
+    static func liveLookup() -> any MetadataLookup {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-        return CrossrefClient(userAgent: CrossrefClient.userAgent(version: version, projectURL: projectURL))
+        return CrossrefClient(userAgent: CrossrefClient.userAgent(version: version))
     }
 }

@@ -147,7 +147,7 @@ class MarginUITestCase: XCTestCase {
     }
 
     func ensureColumn(timeout: TimeInterval = 40) -> String {
-        if columnLabel(timeout: 6).isEmpty {
+        if !isColumnView(timeout: 6) {
             switchMode(to: "Column")
         }
         return columnLabel(timeout: timeout)
@@ -160,7 +160,7 @@ class MarginUITestCase: XCTestCase {
     }
 
     var bookmarkButtons: [XCUIElement] {
-        app.buttons.matching(NSPredicate(format: "label == 'Bookmark'")).allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }
+        app.buttons.matching(NSPredicate(format: "label IN {'Place bookmark', 'Move bookmark here', 'Go to bookmark'}")).allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }
     }
 
     func readerSwipeUp(_ times: Int = 1) {
@@ -222,13 +222,21 @@ class MarginUITestCase: XCTestCase {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end {
             let area = readingArea
-            let candidates = seen(.any).filter { $0.frame.width >= area.width - 1 && $0.label.count > 150 }
+            let candidates = seen(.any).filter { $0.frame.width >= area.width - 1 && $0.frame.height < 5000 && $0.frame.intersects(area) && $0.label.count > 20 }
             if let label = candidates.map(\.label).max(by: { $0.count < $1.count }) {
                 return label
             }
             Thread.sleep(forTimeInterval: 1)
         }
         return ""
+    }
+
+    func isColumnView(timeout: TimeInterval = 15) -> Bool {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next ' OR label BEGINSWITH 'Previous '")).firstMatch.waitForExistence(timeout: timeout)
+    }
+
+    func covering(_ paragraphs: [SeenText]) -> SeenText? {
+        paragraphs.last { $0.frame.minY <= readingArea.minY + 30 } ?? paragraphs.first
     }
 
     static func squeeze(_ text: String) -> String {

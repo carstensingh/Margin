@@ -2,17 +2,33 @@
 import Foundation
 
 enum DOIPattern {
-    private static let joiners: Set<Character> = ["-", "/", ".", "_"]
+    private static let joiners: Set<Character> = ["-", "/", "_"]
+    private static let prefixes = ["https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:"]
     private static let trailing: Set<Character> = [".", ",", ";", ":", "'", "\"", "]", "}", ">"]
 
     static func isValid(_ doi: String) -> Bool {
         doi.wholeMatch(of: /10\.\d{4,9}\/\S+/) != nil
     }
 
+    static func normalized(_ text: String) -> String? {
+        var doi = text.filter { !$0.isWhitespace }
+        if let prefix = prefixes.first(where: { doi.lowercased().hasPrefix($0) }) {
+            doi.removeFirst(prefix.count)
+        }
+        while doi.hasSuffix(".") {
+            doi.removeLast()
+        }
+        return doi.isEmpty ? nil : doi
+    }
+
+    static func entered(_ text: String) -> String? {
+        normalized(text).flatMap { isValid($0) ? $0 : nil }
+    }
+
     static func firstDOI(in text: String) -> String? {
         let lines = text.components(separatedBy: .newlines)
         for (index, rawLine) in lines.enumerated() {
-            let line = rawLine.removingPercentEncoding ?? rawLine
+            let line = (rawLine.removingPercentEncoding ?? rawLine).trimmingCharacters(in: .whitespaces)
             guard let match = line.firstMatch(of: /(?:^|[^\d.])(10\.\d{4,9}\/[^\s"<>]*)/) else { continue }
             var found = String(match.output.1)
             var nextIndex = index + 1

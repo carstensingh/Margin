@@ -8,6 +8,7 @@ struct ListCard<Content: View>: View {
         VStack(spacing: 0) {
             content
         }
+        .padding(1)
         .background(AppStyle.elevated, in: RoundedRectangle(cornerRadius: AppStyle.Radius.card))
         .clipShape(RoundedRectangle(cornerRadius: AppStyle.Radius.card))
         .overlay {
@@ -43,6 +44,7 @@ struct ListRow<Trailing: View>: View {
             trailing
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, AppStyle.Spacing.x16)
         .frame(height: AppStyle.Size.listRowHeight)
         .overlay(alignment: .bottom) {

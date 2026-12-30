@@ -4,6 +4,7 @@ import Foundation
 enum CrossrefStubReply {
     case http(status: Int, headers: [String: String], body: String)
     case failure(URLError.Code)
+    case nothing
 }
 
 class CrossrefStubProtocol: URLProtocol {
@@ -33,6 +34,8 @@ class CrossrefStubProtocol: URLProtocol {
             client?.urlProtocolDidFinishLoading(self)
         case .failure(let code):
             client?.urlProtocol(self, didFailWithError: URLError(code))
+        case .nothing:
+            break
         }
     }
 
@@ -48,6 +51,10 @@ final class CrossrefOKStub: CrossrefStubProtocol {
 
     override class var reply: CrossrefStubReply { .http(status: 200, headers: [:], body: body) }
     override class var recorder: AsyncStream<URLRequest>.Continuation? { recorded.continuation }
+}
+
+final class CrossrefSilentStub: CrossrefStubProtocol {
+    override class var reply: CrossrefStubReply { .nothing }
 }
 
 final class CrossrefNotFoundStub: CrossrefStubProtocol {

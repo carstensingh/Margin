@@ -72,6 +72,14 @@ struct StubPageCounter: PageCounting {
     }
 }
 
+struct StubHighlightSectionFinder: HighlightSectionFinding {
+    var name: String?
+
+    func section(for anchor: TextAnchor, in document: DocumentHandle) async -> String? {
+        name
+    }
+}
+
 struct StubSectionFinder: BookmarkSectionFinding {
     var name: String?
 

@@ -76,6 +76,28 @@ struct PaperInfoViewModelTests {
         #expect(model.paper?.doi == "10.1038/s41586-024-07123-4")
     }
 
+    @Test func anInvalidDOIIsNotSavedAndThePreviousValueStays() async throws {
+        let environment = try LibraryTestEnvironment()
+        let paper = try await environment.importSample()
+        let model = environment.coordinator.makePaperInfoModel(for: paper.id)
+        await model.reload()
+        model.edit(.doi)
+        let valid = try #require(model.editor)
+        valid.text = "doi:10.1038/s41586-024-07123-4"
+        await model.save(valid)
+
+        for text in ["abc", "10.12/short", "https://doi.org/abc"] {
+            model.edit(.doi)
+            let invalid = try #require(model.editor)
+            invalid.text = text
+            await model.save(invalid)
+            #expect(model.editor == nil)
+            #expect(model.paper?.doi == "10.1038/s41586-024-07123-4")
+        }
+        let stored = try await environment.paper(paper.id)
+        #expect(stored.doi == "10.1038/s41586-024-07123-4")
+    }
+
     @Test func copyingTheDOIShowsCopiedForAMoment() async throws {
         let environment = try LibraryTestEnvironment()
         let paper = try await environment.addPaper("Kelp collapse")

@@ -8,6 +8,7 @@ struct ColumnMark: Equatable, Sendable, Identifiable {
     var id: HighlightID
     var color: HighlightColor
     var rects: [CGRect]
+    var quoted = ""
 }
 
 @MainActor
@@ -40,6 +41,9 @@ final class ColumnReadingModel {
     @ObservationIgnored private let anchors = TextAnchorService()
     @ObservationIgnored private var selectionStart: CGPoint?
     @ObservationIgnored private var selectionToken = 0
+    @ObservationIgnored private var landed: TextAnchor?
+    @ObservationIgnored private var scrolled: TextAnchor?
+    @ObservationIgnored private var dragFixed: CGPoint?
     @ObservationIgnored private var selectedAnchor: TextAnchor?
     @ObservationIgnored private var imageFrame = CGRect.zero
     @ObservationIgnored private var imageScale: CGFloat = 1
@@ -63,19 +67,26 @@ final class ColumnReadingModel {
         return pageIndex + 1 < paper.pageCount ? "Next page" : nil
     }
 
+    var previousLabel: String? {
+        if regionIndex > 0 { return "Previous column" }
+        return pageIndex > 0 ? "Previous page" : nil
+    }
+
     var regionText: String {
         guard let region, let pageText else { return "" }
-        return pageText.blocks
-            .filter { $0.order >= region.firstOrder && $0.order <= region.lastOrder && $0.kind != .other }
-            .map(\.text)
-            .joined(separator: "\n")
+        let inside = pageText.blocks.filter { $0.order >= region.firstOrder && $0.order <= region.lastOrder }
+        let readable = inside.filter { $0.kind != .other }
+        return (readable.isEmpty ? inside : readable).map(\.text).joined(separator: "\n")
     }
 
     func show(_ position: ReadingPosition) {
         let page = min(max(position.pageIndex, 0), max(paper.pageCount - 1, 0))
         if page == pageIndex, let pageText {
             regionIndex = regionIndex(for: position.anchor, in: pageText)
-            focus = block(for: position.anchor, in: pageText)?.bounds
+            focus = focus(for: position.anchor, in: pageText)
+            landed = position.anchor
+            scrolled = nil
+            landOnPendingFocus()
             stepCount += 1
             reportPosition()
         } else {
@@ -84,9 +95,12 @@ final class ColumnReadingModel {
     }
 
     func stepForward() {
+        highlights.onLeftLanding()
         if regionIndex + 1 < regions.count {
             regionIndex += 1
             focus = nil
+            landed = nil
+            scrolled = nil
             stepCount += 1
             reportPosition()
         } else if pageIndex + 1 < paper.pageCount {
@@ -95,9 +109,12 @@ final class ColumnReadingModel {
     }
 
     func stepBackward() {
+        highlights.onLeftLanding()
         if regionIndex > 0 {
             regionIndex -= 1
             focus = nil
+            landed = nil
+            scrolled = nil
             stepCount += 1
             reportPosition()
         } else if pageIndex > 0 {
@@ -127,17 +144,49 @@ final class ColumnReadingModel {
             return
         }
         var found: [ColumnMark] = []
-        for mark in highlights.marks where mark.anchor.pageIndex == page {
-            var rects = await renderer.rects(of: mark.anchor, page: page, of: paper.fileURL)
-            if rects.isEmpty, let index = anchors.blockIndex(of: mark.anchor, in: pageText) {
-                rects = [TextAnchorService.readable(pageText)[index].bounds]
+        let here = TextAnchorService.flowed(pageText)
+        var neighbors: [Int: String] = [:]
+        let headings = pageText.blocks.filter { $0.kind == .heading }.map(\.bounds)
+        for mark in highlights.marks where mark.anchor.pageIndex == page || mark.anchor.pageIndex == page - 1 {
+            var shown: TextAnchor? = mark.anchor.pageIndex == page ? mark.anchor : nil
+            var rects: [CGRect] = []
+            if let whole = shown {
+                rects = await drawnRects(of: whole, in: pageText)
             }
+            if rects.isEmpty {
+                let other = mark.anchor.pageIndex == page ? page + 1 : page - 1
+                if neighbors[other] == nil {
+                    let text = try? await extractor.extract(page: other, of: DocumentHandle(paperID: paper.id, fileURL: paper.fileURL))
+                    neighbors[other] = text.map(TextAnchorService.flowed) ?? ""
+                }
+                let parts = mark.anchor.pageIndex == page
+                    ? anchors.split(mark.anchor, across: here, and: neighbors[other] ?? "")
+                    : anchors.split(mark.anchor, across: neighbors[other] ?? "", and: here)
+                shown = mark.anchor.pageIndex == page ? parts?.head : parts?.tail
+                if let part = shown {
+                    rects = await drawnRects(of: part, in: pageText)
+                }
+            }
+            rects.removeAll { rect in headings.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) } }
             if !rects.isEmpty {
-                found.append(ColumnMark(id: mark.id, color: mark.color, rects: rects))
+                found.append(ColumnMark(id: mark.id, color: mark.color, rects: rects, quoted: mark.anchor.quoted))
             }
         }
         guard page == pageIndex else { return }
         marks = found
+    }
+
+    private func drawnRects(of anchor: TextAnchor, in text: PageText) async -> [CGRect] {
+        let drawn = await renderer.rects(of: anchor, page: text.pageIndex, of: paper.fileURL)
+        guard drawn.isEmpty else { return drawn }
+        return anchors.estimatedRects(of: anchor, in: text)
+    }
+
+    var marksSummary: String {
+        guard let region else { return "" }
+        return marks.filter { mark in mark.rects.contains { $0.intersects(region.bounds) } }
+            .map { "\($0.color.rawValue.capitalized) highlight: \($0.quoted)" }
+            .joined(separator: ". ")
     }
 
     func beginSelection(at point: CGPoint) async {
@@ -148,6 +197,24 @@ final class ColumnReadingModel {
     func extendSelection(to point: CGPoint) async {
         guard let selectionStart else { return }
         await select(from: selectionStart, to: point)
+    }
+
+    func moveSelectionStart(to point: CGPoint) async {
+        guard let last = selectedRects.last else { return }
+        let fixed = dragFixed ?? CGPoint(x: last.maxX - 1, y: last.midY)
+        dragFixed = fixed
+        await select(from: point, to: fixed)
+    }
+
+    func moveSelectionEnd(to point: CGPoint) async {
+        guard let first = selectedRects.first else { return }
+        let fixed = dragFixed ?? CGPoint(x: first.minX + 1, y: first.midY)
+        dragFixed = fixed
+        await select(from: fixed, to: point)
+    }
+
+    func handleReleased() {
+        dragFixed = nil
     }
 
     func clearSelection() {
@@ -183,7 +250,7 @@ final class ColumnReadingModel {
         }
         guard let picked, let pageText else { return }
         selectedRects = picked.rects
-        let anchor = anchors.anchor(quoting: picked.text, on: pageText)
+        let anchor = anchors.anchor(quoting: picked.text, before: picked.before, after: picked.after, on: pageText)
         selectedAnchor = anchor
         publishSelection()
         events.onSelection(anchor)
@@ -209,7 +276,7 @@ final class ColumnReadingModel {
             width: union.width * imageScale,
             height: union.height * imageScale
         )
-        highlights.select(ReadingSelection(source: selectionSource, anchor: selectedAnchor, frame: frame))
+        highlights.select(ReadingSelection(source: selectionSource, anchor: selectedAnchor, frame: frame, gapAbove: 8, gapBelow: 8))
     }
 
     func highlightRects(for anchor: TextAnchor) -> [PageRect] {
@@ -249,6 +316,8 @@ final class ColumnReadingModel {
         pageFailed = image == nil
         regions = found
         focus = nil
+        landed = nil
+        scrolled = nil
         switch landing {
         case .first:
             regionIndex = 0
@@ -256,7 +325,9 @@ final class ColumnReadingModel {
             regionIndex = max(regions.count - 1, 0)
         case .anchor(let anchor):
             regionIndex = text.map { regionIndex(for: anchor, in: $0) } ?? 0
-            focus = text.flatMap { block(for: anchor, in: $0) }?.bounds
+            focus = text.flatMap { focus(for: anchor, in: $0) }
+            landed = anchor
+            landOnPendingFocus()
         }
         stepCount += 1
         reportPosition()
@@ -269,7 +340,55 @@ final class ColumnReadingModel {
 
     private func block(for anchor: TextAnchor?, in text: PageText) -> TextBlock? {
         guard let anchor else { return nil }
-        return text.blocks.first { $0.kind != .other && anchors.matches(anchor, text: $0.text) }
+        if let exact = text.blocks.first(where: { $0.kind != .other && anchors.matches(anchor, text: $0.text) }) {
+            return exact
+        }
+        if let index = anchors.blockIndex(of: anchor, in: text) {
+            return TextAnchorService.readable(text)[index]
+        }
+        return text.blocks.first { $0.kind == .other && anchors.matches(anchor, text: $0.text) }
+    }
+
+    private func focus(for anchor: TextAnchor?, in text: PageText) -> CGRect? {
+        guard let anchor, let block = block(for: anchor, in: text) else { return nil }
+        let count = max(block.text.count, 1)
+        let offset = anchors.offset(of: anchor, in: block.text) ?? 0
+        let lines = max((block.bounds.height / Self.lineEstimate).rounded(), 1)
+        let line = (CGFloat(offset) / CGFloat(count) * lines).rounded(.down)
+        let depth = min(line / lines, 1) * block.bounds.height
+        return CGRect(x: block.bounds.minX, y: block.bounds.minY, width: block.bounds.width, height: block.bounds.height - depth)
+    }
+
+    static let lineEstimate: CGFloat = 12
+
+    private func landOnPendingFocus() {
+        guard let rect = highlights.takeFocus(page: pageIndex) else { return }
+        let best = regions.indices.max { first, second in
+            Self.shared(regions[first].bounds, rect) < Self.shared(regions[second].bounds, rect)
+        }
+        regionIndex = best ?? 0
+        focus = rect
+        landed = nil
+    }
+
+    private static func shared(_ region: CGRect, _ rect: CGRect) -> CGFloat {
+        let common = region.intersection(rect)
+        return common.isNull ? 0 : common.width * common.height
+    }
+
+    func scrolled(toTop pageY: CGFloat, moved: CGFloat, screen: CGFloat) {
+        guard let region, let pageText else { return }
+        if abs(moved) > screen {
+            highlights.onLeftLanding()
+        }
+        let blocks = TextAnchorService.readable(pageText).filter { $0.order >= region.firstOrder && $0.order <= region.lastOrder }
+        guard let block = blocks.first(where: { $0.bounds.minY < pageY - 4 }) else { return }
+        landed = nil
+        let lines = max((block.bounds.height / Self.lineEstimate).rounded(), 1)
+        let line = max(((block.bounds.maxY - pageY) / max(block.bounds.height, 1) * lines).rounded(), 0)
+        let offset = Int(CGFloat(block.text.count) * min(line / lines, 1))
+        scrolled = anchors.anchor(at: offset, in: block.text, pageIndex: pageIndex)
+        reportPosition()
     }
 
     private func regionIndex(for anchor: TextAnchor?, in text: PageText) -> Int {
@@ -279,10 +398,9 @@ final class ColumnReadingModel {
 
     private func reportPosition() {
         guard let region else { return }
-        let readable = pageText?.blocks.filter { $0.kind != .other } ?? []
-        let focused = focus.flatMap { focus in readable.first { $0.bounds == focus } }
-        let block = focused ?? readable.first { $0.order >= region.firstOrder }
-        let anchor = block.map { anchors.anchor(forStartOf: $0.text, pageIndex: pageIndex) }
+        let inside = (pageText?.blocks ?? []).filter { $0.order >= region.firstOrder && $0.order <= region.lastOrder && !$0.text.isEmpty }.sorted { $0.order < $1.order }
+        let block = inside.first { $0.kind != .other } ?? inside.first
+        let anchor = scrolled ?? landed ?? block.map { anchors.anchor(forStartOf: $0.text, pageIndex: pageIndex) }
         events.onPositionChange(ReadingPosition(pageIndex: pageIndex, anchor: anchor, mode: .column))
     }
 }

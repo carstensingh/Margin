@@ -1,4 +1,5 @@
 // Checks opening, mode switching, bookmark placement, jumps and the return stack of the reader view model.
+import CoreGraphics
 import Foundation
 import Testing
 @testable import Margin
@@ -37,11 +38,21 @@ struct ReaderViewModelTests {
         return try await library.insertPaper(draft)
     }
 
-    private func makeModel(_ paper: PaperID, pages: Int? = 9, section: String? = "2. Methods", closed: @escaping @MainActor () -> Void = {}) -> ReaderViewModel {
+    private func makeModel(
+        _ paper: PaperID,
+        pages: Int? = 9,
+        section: String? = "2. Methods",
+        papers: (any PaperRepository)? = nil,
+        bookmarks: (any BookmarkRepository)? = nil,
+        references: ReferenceResolver? = nil,
+        outline: OutlineCoordinator? = nil,
+        highlighting: ReadingHighlights = ReadingHighlights(),
+        closed: @escaping @MainActor () -> Void = {}
+    ) -> ReaderViewModel {
         ReaderViewModel(
             paperID: paper,
-            papers: InMemoryPaperRepository(library: library),
-            bookmarks: InMemoryBookmarkRepository(library: library),
+            papers: papers ?? InMemoryPaperRepository(library: library),
+            bookmarks: bookmarks ?? InMemoryBookmarkRepository(library: library),
             files: StubPaperFiles(),
             pages: StubPageCounter(count: pages),
             factory: StubReadingStrategyFactory(log: log),
@@ -49,6 +60,11 @@ struct ReaderViewModelTests {
             preferences: settings,
             lastPositions: lastPositions,
             appearance: ReadingAppearance(),
+            highlights: InMemoryHighlightRepository(library: library),
+            highlightSections: StubHighlightSectionFinder(name: nil),
+            highlighting: highlighting,
+            references: references,
+            outline: outline,
             close: closed
         )
     }
@@ -64,13 +80,14 @@ struct ReaderViewModelTests {
     @Test func openingStartsAtPageOneInThePreferredModeAndRecordsLastOpened() async throws {
         let paper = try await makePaper()
         try await library.updatePaper(paper, .preferredReadingMode(.column))
+        try await library.updatePaper(paper, .lastOpened(.distantPast))
         let model = makeModel(paper)
         await model.open()
         #expect(model.mode == .column)
         #expect(log.made.map(\.mode) == [.column])
         #expect(log.made[0].opened == ReadingPosition(pageIndex: 0, anchor: nil, mode: .column))
         #expect(model.readingView != nil)
-        #expect(await library.paper(paper)?.lastOpened != nil)
+        #expect(await library.paper(paper)?.lastOpened != .distantPast)
         #expect(model.failure == nil)
     }
 
@@ -170,6 +187,169 @@ struct ReaderViewModelTests {
         #expect(log.made[0].scrolled == [marked, away])
         #expect(model.position == away)
         #expect(!model.showsJumpBack)
+    }
+
+    @Test func aFailedBookmarkSaveShowsANoticeAndKeepsTheReaderOpen() async throws {
+        var closed = 0
+        let paper = try await makePaper()
+        let model = makeModel(paper, bookmarks: FailingBookmarkRepository()) { closed += 1 }
+        await model.open()
+        await model.placeBookmark()
+        #expect(model.notice == UserMessage(title: "Bookmark can't be saved", detail: nil))
+        #expect(model.failure == nil)
+        model.dismissNotice()
+        #expect(model.notice == nil)
+        #expect(closed == 0)
+        #expect(model.readingView != nil)
+    }
+
+    @Test func aFailedLastOpenedWriteStillOpensThePaper() async throws {
+        let paper = try await makePaper()
+        let papers = LastOpenedFailingPaperRepository(wrapped: InMemoryPaperRepository(library: library))
+        let model = makeModel(paper, papers: papers)
+        await model.open()
+        #expect(model.failure == nil)
+        #expect(model.notice == nil)
+        #expect(model.readingView != nil)
+        let stored = await library.paper(paper)
+        #expect(stored?.lastOpened == nil)
+    }
+
+    @Test func scrollingAScreenAwayFromTheBookmarkShowsThePillAndTheSheetJumpBackClearsIt() async throws {
+        let paper = try await makePaper()
+        let model = makeModel(paper)
+        await model.open()
+        let marked = ReadingPosition(pageIndex: 1, anchor: anchor("first place", page: 1), mode: .reflowed)
+        model.moved(to: marked)
+        model.highlighting.onLeftLanding()
+        #expect(!model.showsJumpBack)
+        await model.placeBookmark()
+        #expect(model.highlighting.landings == 1)
+        let away = ReadingPosition(pageIndex: 3, anchor: anchor("second place", page: 3), mode: .reflowed)
+        model.moved(to: away)
+        model.highlighting.onLeftLanding()
+        #expect(model.showsJumpBack)
+        #expect(model.jumpBackLabel == "Back to bookmark · page 2")
+        model.highlighting.onLeftLanding()
+        #expect(model.returnStack.saved == [marked])
+        model.returnToBookmark()
+        #expect(model.position == marked)
+        #expect(!model.showsJumpBack)
+        model.moved(to: away)
+        model.highlighting.onLeftLanding()
+        #expect(model.showsJumpBack)
+        model.returnFromJump()
+        #expect(model.position == marked)
+        #expect(!model.showsJumpBack)
+    }
+
+    @Test func theToolbarJumpAfterScrollingAwayReturnsToThePlaceLeft() async throws {
+        let paper = try await makePaper()
+        let model = makeModel(paper)
+        await model.open()
+        let marked = ReadingPosition(pageIndex: 1, anchor: anchor("first place", page: 1), mode: .reflowed)
+        model.moved(to: marked)
+        await model.placeBookmark()
+        let away = ReadingPosition(pageIndex: 6, anchor: anchor("second place", page: 6), mode: .reflowed)
+        model.moved(to: away)
+        model.highlighting.onLeftLanding()
+        model.jumpToBookmark()
+        #expect(model.position == marked)
+        #expect(model.returnStack.saved == [away])
+        #expect(model.jumpBackLabel == "Back to page 7")
+    }
+
+    @Test func aMentionOpensThePopupAndGoToStaysInTheViewWithThePill() async throws {
+        let paper = try await makePaper()
+        let rect = CGRect(x: 40, y: 220, width: 300, height: 200)
+        let locator = StubReferenceLocator(location: .found(kind: .figure, pageIndex: 5, bounds: rect))
+        let highlighting = ReadingHighlights()
+        let model = makeModel(paper, references: ReferenceResolver(locator: locator, extractor: CountingTextExtractor()), highlighting: highlighting)
+        await model.open()
+        let start = ReadingPosition(pageIndex: 2, anchor: anchor("reading here", page: 2), mode: .reflowed)
+        model.moved(to: start)
+        await model.mentionTapped(ReferenceMention(kind: .figure, label: "Figure 2", pageIndex: 2))
+        #expect(model.popup?.title == "Figure 2 · page 6")
+        #expect(model.popup?.action == "Go to figure")
+        model.goToReference()
+        #expect(model.popup == nil)
+        #expect(model.mode == .reflowed)
+        #expect(log.made.map(\.mode) == [.reflowed])
+        #expect(highlighting.pendingFocus == PageRect(pageIndex: 5, rect: rect))
+        #expect(model.jumpBackLabel == "Back to page 3")
+        model.returnFromJump()
+        #expect(model.position == start)
+        #expect(model.mode == .reflowed)
+    }
+
+    @Test func theFiguresButtonFollowsTheListAndARowOpensItsPopup() async throws {
+        let paper = try await makePaper()
+        let locator = StubReferenceLocator(location: .unknown(pageIndex: 0))
+        let bare = makeModel(paper, references: ReferenceResolver(locator: locator, extractor: CountingTextExtractor()))
+        await bare.open()
+        #expect(!bare.figuresEnabled)
+        bare.showFigures()
+        #expect(!bare.showsFigures)
+        let none = makeModel(paper)
+        await none.open()
+        #expect(!none.figuresEnabled)
+        let model = makeModel(paper, references: ReferenceResolver(locator: locator, extractor: FigurePageExtractor()))
+        await model.open()
+        #expect(model.figuresEnabled)
+        #expect(model.figureEntries.first?.label == "Figure")
+        model.showFigures()
+        #expect(model.showsFigures)
+        let entry = try #require(model.figureEntries.first)
+        model.openFigure(entry)
+        #expect(!model.showsFigures)
+        #expect(model.popup?.title == entry.popup.title)
+        #expect(model.popup?.action == "Go to figure")
+        #expect(!model.showsJumpBack)
+    }
+
+    @Test func cropsOpenThePopupAndCloseLeavesNoPill() async throws {
+        let paper = try await makePaper()
+        let locator = StubReferenceLocator(location: .unknown(pageIndex: 0))
+        let highlighting = ReadingHighlights()
+        let model = makeModel(paper, references: ReferenceResolver(locator: locator, extractor: CountingTextExtractor()), highlighting: highlighting)
+        await model.open()
+        highlighting.onCrop(ReadingCrop(kind: .equation, pageIndex: 3, bounds: CGRect(x: 1, y: 2, width: 30, height: 10), caption: nil, text: "a = b (1)"))
+        #expect(model.popup?.title == "Equation 1 · page 4")
+        #expect(model.popup?.action == nil)
+        model.closePopup()
+        #expect(model.popup == nil)
+        #expect(!model.showsJumpBack)
+        highlighting.onCrop(ReadingCrop(kind: .figure, pageIndex: 3, bounds: CGRect(x: 1, y: 2, width: 30, height: 10), caption: nil, text: ""))
+        #expect(model.popup?.title == "Figure · page 4")
+        #expect(model.popup?.caption == nil)
+        #expect(model.popup?.action == nil)
+    }
+
+    @Test func theOutlineButtonFollowsTheEntriesAndASectionJumpArmsThePill() async throws {
+        let paper = try await makePaper()
+        let heading = anchor("3. Results", page: 6)
+        let entries = [OutlineEntry(id: 0, title: "3. Results", level: 1, pageIndex: 6, anchor: heading)]
+        let full = makeModel(paper, outline: OutlineCoordinator(provider: StubOutlineProvider(entries: entries), extractor: CountingTextExtractor()))
+        await full.open()
+        #expect(full.outlineEnabled)
+        #expect(full.outlineSheet() != nil)
+        let start = ReadingPosition(pageIndex: 1, anchor: anchor("reading here", page: 1), mode: .reflowed)
+        full.moved(to: start)
+        full.showsOutline = true
+        full.jump(toSection: heading)
+        #expect(!full.showsOutline)
+        #expect(full.position == ReadingPosition(pageIndex: 6, anchor: heading, mode: .reflowed))
+        #expect(full.jumpBackLabel == "Back to page 2")
+        full.returnFromJump()
+        #expect(full.position == start)
+        full.jump(toSection: TextAnchor(quoted: "", before: "", after: "", pageIndex: 4))
+        #expect(full.position == ReadingPosition(pageIndex: 4, anchor: nil, mode: .reflowed))
+        let empty = makeModel(paper, outline: OutlineCoordinator(provider: StubOutlineProvider(entries: []), extractor: CountingTextExtractor()))
+        await empty.open()
+        #expect(!empty.outlineEnabled)
+        let none = makeModel(paper)
+        await none.open()
+        #expect(!none.outlineEnabled)
     }
 
     @Test func detoursUnwindInOrderAndNameTheBookmarkWhenItIsTheTarget() async throws {
@@ -279,6 +459,64 @@ struct ReaderViewModelTests {
         #expect(log.made.last?.opened?.pageIndex == 0)
         lastPositions.forget(paper)
         #expect(lastPositions.position(for: paper) == nil)
+    }
+
+    @Test func aNewPaperOpensInTheDefaultViewAndAnOpenedPaperKeepsItsOwn() async throws {
+        settings.defaultView = .column
+        let paper = try await makePaper()
+        let first = makeModel(paper)
+        await first.open()
+        #expect(first.mode == .column)
+        #expect(log.made.last?.mode == .column)
+        let stored = await library.paper(paper)
+        #expect(stored?.preferredReadingMode == .column)
+        first.switchMode(to: .reflowed)
+        try await eventually { await library.paper(paper)?.preferredReadingMode == .reflowed }
+        let second = makeModel(paper)
+        await second.open()
+        #expect(second.mode == .reflowed)
+    }
+
+    @Test func columnViewReopensAtTheLastPosition() async throws {
+        settings.defaultView = .column
+        settings.openPapersAt = .lastPosition
+        let paper = try await makePaper()
+        let first = makeModel(paper)
+        await first.open()
+        let left = ReadingPosition(pageIndex: 4, anchor: anchor("urchin density rose", page: 4), mode: .column)
+        first.moved(to: left)
+        let second = makeModel(paper)
+        await second.open()
+        #expect(log.made.last?.opened == left)
+    }
+
+    @Test func readingFontAndTextSizeComeFromSettings() async throws {
+        settings.readingFont = .georgia
+        settings.textSize = .points22
+        let model = makeModel(try await makePaper())
+        #expect(model.appearance.face == ReadingFace(regular: "Georgia", bold: "Georgia-Bold"))
+        #expect(model.appearance.textSize == 22)
+        #expect(ReadingFontChoice.charter.face == .charter)
+        #expect(ReadingFontChoice.newYork.face == ReadingFace(regular: nil, bold: nil))
+        #expect(ReadingFontChoice.iowanOldStyle.face.bold == "IowanOldStyle-Bold")
+    }
+
+    @Test func scannedPagesAreNotRecognizedWhenTheSettingIsNever() async throws {
+        struct Pages: TextExtracting {
+            func extract(page: Int, of document: DocumentHandle) async throws -> PageText {
+                PageText(pageIndex: page, blocks: [], source: page == 0 ? .pdfKit : .vision)
+            }
+        }
+        let extractor = ScanPreferenceExtractor(wrapped: Pages(), preferences: settings)
+        let document = DocumentHandle(paperID: PaperID(), fileURL: URL(filePath: "/dev/null"))
+        #expect(try await extractor.extract(page: 1, of: document).source == .vision)
+        settings.scannedPDFs = .never
+        #expect(try await extractor.extract(page: 0, of: document).source == .pdfKit)
+        await #expect(throws: ExtractionError.recognitionFailed(1)) {
+            try await extractor.extract(page: 1, of: document)
+        }
+        settings.scannedPDFs = .askEachTime
+        #expect(try await extractor.extract(page: 1, of: document).source == .vision)
     }
 
     @Test func leavingCallsTheCoordinator() async throws {

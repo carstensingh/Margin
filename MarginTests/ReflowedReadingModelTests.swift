@@ -58,6 +58,21 @@ struct ReflowedReadingModelTests {
         #expect(model.isPinned)
     }
 
+    @Test func jumpWithARegionLandsOnThatFigureOrTable() async throws {
+        let pages: [[(BlockKind, String)]] = [[(.paragraph, "First page.")], [(.paragraph, "Opening words."), (.table, "a b c"), (.paragraph, "Closing words.")]]
+        let paper = PaperHandle(id: PaperID(), fileURL: URL(filePath: "/dev/null"), pageCount: 2)
+        let highlights = ReadingHighlights()
+        let model = ReflowedReadingModel(paper: paper, extractor: ScriptedPageExtractor(pages: pages), renderer: PageImageRenderer(), events: silent, highlights: highlights)
+        await model.load(page: 1)
+        highlights.pendingFocus = PageRect(pageIndex: 1, rect: CGRect(x: 40, y: 500, width: 300, height: 60))
+        model.scroll(to: ReadingPosition(pageIndex: 1, anchor: nil, mode: .reflowed))
+        let table = try #require(model.items[1]?.first { $0.kind == .table })
+        #expect(model.jump?.id == table.id)
+        #expect(highlights.pendingFocus == nil)
+        model.scroll(to: ReadingPosition(pageIndex: 1, anchor: nil, mode: .reflowed))
+        #expect(model.jump?.id == model.items[1]?.first?.id)
+    }
+
     @Test func jumpLandsOnTheFirstBlockOfThePage() async throws {
         let model = makeModel()
         model.scroll(to: ReadingPosition(pageIndex: 3, anchor: nil, mode: .reflowed))
@@ -240,5 +255,33 @@ struct ReflowedReadingModelTests {
         }
         #expect(model.items[0]?.first?.text == "The sample was heated until the")
         #expect(model.items[2]?.first?.text == "mixture turned clear and was cooled.")
+    }
+
+    @Test func aDriftedHighlightIsDrawnInTheParagraphItsContextPointsTo() async throws {
+        let model = scripted([[
+            (.paragraph, "The seeds were counted by hand."),
+            (.paragraph, "Later the seeds were weighed twice.")
+        ]])
+        await model.load(page: 0)
+        let items = try #require(model.items[0])
+        let anchor = TextAnchor(quoted: "the seeds were", before: "Afterwards. Later ", after: " weighed two times", pageIndex: 0)
+        model.highlights.marks = [HighlightSnapshot(id: HighlightID(), paperID: model.paper.id, anchor: anchor, section: nil, color: .yellow, note: nil, dateCreated: .now, dateModified: .now)]
+        #expect(model.marks(for: items[0]).isEmpty)
+        #expect(model.marks(for: items[1]).count == 1)
+    }
+
+    @Test func aTargetSeenBeforeTheJumpChangeStillGetsItsCorrections() {
+        let budget = ReflowedLandingBudget()
+        let first = ReflowedJump(id: "a", token: 1, character: nil)
+        let second = ReflowedJump(id: "a", token: 2, character: nil)
+        #expect(budget.spend(for: first))
+        budget.finish(for: first)
+        #expect(!budget.spend(for: first))
+        #expect(budget.spend(for: second))
+        #expect(!budget.isSettled(second, at: 80))
+        budget.seen(80.4, for: second)
+        #expect(budget.isSettled(second, at: 80))
+        budget.seen(4477, for: second)
+        #expect(!budget.isSettled(second, at: 80))
     }
 }

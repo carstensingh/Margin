@@ -14,7 +14,7 @@ struct HighlightMenu: View {
                 Button {
                     onColor(color)
                 } label: {
-                    HighlightChip(color: color)
+                    HighlightChipTarget(color: color)
                 }
                 .buttonStyle(.plain)
             }

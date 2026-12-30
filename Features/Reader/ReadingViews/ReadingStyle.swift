@@ -22,6 +22,7 @@ enum ReadingStyle {
     static let textGutter: CGFloat = 28
     static let blockSpacing: CGFloat = 16
     static let reflowedTopInset: CGFloat = 80
+    static let chromeBand: CGFloat = 50
     static let reflowedBottomFade: CGFloat = 114
     static let columnTopInset: CGFloat = 58
     static let columnBottomInset: CGFloat = 88
@@ -42,6 +43,9 @@ enum ReadingStyle {
     static let footnoteRule = CGSize(width: 48, height: 1)
 
     static let markRadius: CGFloat = 4
+    static let pageSelectionOpacity = 0.25
+    static let handleStem = CGSize(width: 2, height: 2)
+    static let handleDot: CGFloat = 10
     static let markOutset: CGFloat = 2
     static let scriptScale: CGFloat = 0.65
     static let superscriptRise: CGFloat = 0.33
@@ -53,31 +57,29 @@ enum ReadingStyle {
     static let quoteSize: CGFloat = 16
     static let quoteLine: CGFloat = 23
 
-    static func body(scale: CGFloat) -> Font {
-        reading("Charter-Roman", size: bodySize * scale, weight: .regular, relativeTo: .body)
+    static func body(scale: CGFloat, face: ReadingFace = .charter) -> Font {
+        reading(face.regular, size: bodySize * scale, weight: .regular, relativeTo: .body)
     }
 
-    static func uiBody(scale: CGFloat) -> UIFont {
-        let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: bodySize * scale)
-        return UIFont(name: "Charter-Roman", size: size) ?? UIFont.systemFont(ofSize: size)
+    static func uiFont(size: CGFloat, scale: CGFloat, style: UIFont.TextStyle, face: ReadingFace = .charter) -> UIFont {
+        let scaled = UIFontMetrics(forTextStyle: style).scaledValue(for: size * scale)
+        if let name = face.regular, let font = UIFont(name: name, size: scaled) {
+            return font
+        }
+        let system = UIFont.systemFont(ofSize: scaled)
+        return system.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: scaled) } ?? system
     }
 
-    static func bodyLeading(line: CGFloat, scale: CGFloat) -> CGFloat {
-        let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: bodySize * scale)
-        let font = UIFont(name: "Charter-Roman", size: size) ?? UIFont.systemFont(ofSize: size)
-        return max(line - font.lineHeight, 0)
+    static func section(scale: CGFloat, face: ReadingFace = .charter) -> Font {
+        reading(face.bold, size: sectionSize * scale, weight: .bold, relativeTo: .title3)
     }
 
-    static func section(scale: CGFloat) -> Font {
-        reading("Charter-Bold", size: sectionSize * scale, weight: .bold, relativeTo: .title3)
+    static func quote(scale: CGFloat, face: ReadingFace = .charter) -> Font {
+        reading(face.regular, size: quoteSize * scale, weight: .regular, relativeTo: .callout)
     }
 
-    static func quote(scale: CGFloat) -> Font {
-        reading("Charter-Roman", size: quoteSize * scale, weight: .regular, relativeTo: .callout)
-    }
-
-    private static func reading(_ name: String, size: CGFloat, weight: Font.Weight, relativeTo style: Font.TextStyle) -> Font {
-        if UIFont(name: name, size: size) != nil {
+    private static func reading(_ name: String?, size: CGFloat, weight: Font.Weight, relativeTo style: Font.TextStyle) -> Font {
+        if let name, UIFont(name: name, size: size) != nil {
             return .custom(name, size: size, relativeTo: style)
         }
         return .system(size: size, weight: weight, design: .serif)

@@ -146,6 +146,11 @@ final class PaperInfoViewModel {
 
     func save(_ edited: FieldEditorModel) async {
         guard let paper, edited.canSave else { return }
+        let enteredDOI = DOIPattern.normalized(edited.text)
+        if edited.field == .doi, let enteredDOI, !DOIPattern.isValid(enteredDOI) {
+            editor = nil
+            return
+        }
         var details = PaperDetailsChange(
             title: paper.title,
             authors: paper.authors,
@@ -157,7 +162,7 @@ final class PaperInfoViewModel {
         case .authors: details.authors = PaperFormatting.authors(fromLines: edited.text)
         case .journal: details.journal = PaperFormatting.cleaned(edited.text)
         case .year: details.year = Int(edited.text.trimmingCharacters(in: .whitespacesAndNewlines))
-        case .doi: details.doi = PaperFormatting.cleaned(edited.text)
+        case .doi: details.doi = enteredDOI
         }
         do {
             try await services.repositories.papers.update(paperID, .details(details))

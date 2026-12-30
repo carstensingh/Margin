@@ -7,6 +7,8 @@ struct ReadingSelection: Equatable, Sendable {
     var source: String
     var anchor: TextAnchor
     var frame: CGRect
+    var gapAbove: CGFloat = 4
+    var gapBelow: CGFloat = 20
 }
 
 @MainActor
@@ -17,6 +19,16 @@ final class ReadingHighlights {
     private(set) var isScrolling = false
     private(set) var refresh = 0
     @ObservationIgnored var onTap: (HighlightID) -> Void = { _ in }
+    @ObservationIgnored var onLeftLanding: () -> Void = {}
+    @ObservationIgnored var landings = 0
+    @ObservationIgnored var onCrop: (ReadingCrop) -> Void = { _ in }
+    @ObservationIgnored var pendingFocus: PageRect?
+
+    func takeFocus(page: Int) -> CGRect? {
+        guard let focus = pendingFocus, focus.pageIndex == page else { return nil }
+        pendingFocus = nil
+        return focus.rect
+    }
 
     func select(_ selection: ReadingSelection) {
         self.selection = selection

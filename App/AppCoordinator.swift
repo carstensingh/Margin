@@ -1,4 +1,4 @@
-// Root coordinator owning the root state, the navigation path, store retry and the reader flow.
+// Root coordinator owning the root state, the navigation path, store retry and the feature coordinators.
 import Observation
 import SwiftUI
 
@@ -17,6 +17,7 @@ enum RootState {
 final class AppCoordinator: LibraryRouting {
     var path = NavigationPath()
     private(set) var root: RootState
+    private(set) var library: LibraryCoordinator?
     private(set) var reader: ReaderCoordinator?
     private(set) var highlightsList: HighlightsCoordinator?
     private let container: AppContainer
@@ -24,6 +25,7 @@ final class AppCoordinator: LibraryRouting {
     init(container: AppContainer) {
         self.container = container
         root = AppCoordinator.rootState(for: container.openStore())
+        library = makeLibrary()
         reader = makeReader()
         highlightsList = makeHighlightsList()
         startLibraryServices()
@@ -31,6 +33,7 @@ final class AppCoordinator: LibraryRouting {
 
     func retryStore() {
         root = AppCoordinator.rootState(for: container.openStore())
+        library = makeLibrary()
         reader = makeReader()
         highlightsList = makeHighlightsList()
         startLibraryServices()
@@ -39,9 +42,12 @@ final class AppCoordinator: LibraryRouting {
     private func startLibraryServices() {
         guard case .library(let repositories) = root else { return }
         container.startSweeping(papers: repositories.papers)
+        #if DEBUG
         if AppContainer.isUITesting {
-            Task { await UITestSeed.preload(into: repositories) }
+            let locations = container.locations
+            Task { await UITestSeed.preload(into: repositories, locations: locations) }
         }
+        #endif
     }
 
     func showReader(_ id: PaperID) {
@@ -57,15 +63,49 @@ final class AppCoordinator: LibraryRouting {
         path.removeLast()
     }
 
+    private func makeLibrary() -> LibraryCoordinator? {
+        guard case .library(let repositories) = root else { return nil }
+        let locations = container.locations
+        let fileStore = PaperFileStore(directory: locations.papersDirectory)
+        let inspector = PDFFileInspector()
+        let inbox = ImportInbox(directory: locations.inboxDirectory)
+        let isUnderTest = AppContainer.isRunningTests || AppContainer.isUITesting
+        let lookup = isUnderTest ? nil : MetadataChain.liveLookup()
+        let services = LibraryServices(
+            repositories: repositories,
+            importer: FileImportService.live(
+                papers: repositories.papers,
+                fileStore: fileStore,
+                inspector: inspector,
+                inbox: inbox,
+                lookup: lookup
+            ),
+            metadata: MetadataChain.sources(lookup: lookup, inspector: inspector),
+            inspector: inspector,
+            fileStore: fileStore,
+            inbox: inbox,
+            settings: AppSettings(suiteName: locations.defaultsSuiteName),
+            shelfPreferences: ShelfPreferences(suiteName: locations.defaultsSuiteName),
+            textCache: TextCacheFileStore(root: locations.textCacheRoot)
+        )
+        return LibraryCoordinator(services: services, router: self)
+    }
+
     private func makeReader() -> ReaderCoordinator? {
         guard case .library(let repositories) = root else { return nil }
-        let extractor = CachingTextExtractor(wrapping: TextExtractionChain.make(), store: .inCachesDirectory())
+        let locations = container.locations
+        let extractor = CachingTextExtractor(
+            wrapping: TextExtractionChain.make(),
+            store: TextCacheFileStore(root: locations.textCacheRoot)
+        )
         return ReaderCoordinator(
             papers: repositories.papers,
             bookmarks: repositories.bookmarks,
-            files: PaperFileStore(),
+            files: PaperFileStore(directory: locations.papersDirectory),
             extractor: extractor,
             highlights: repositories.highlights,
+            preferences: AppSettings(suiteName: locations.defaultsSuiteName),
+            lastPositions: container.lastPositions,
             close: { [weak self] in self?.pop() }
         )
     }

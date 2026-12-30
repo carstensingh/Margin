@@ -10,6 +10,7 @@ private struct HeadedPagesExtractor: TextExtracting {
         let entries: [(BlockKind, String)] = switch page {
         case 0: [(.heading, "1. Introduction"), (.paragraph, "Opening words of the paper.")]
         case 1: [(.paragraph, "Text that continues."), (.heading, "2. Methods"), (.paragraph, "We sampled four sites.")]
+        case 7: [(.heading, "4 | DISCUSSION"), (.paragraph, "Dispersal was wider than expected.")]
         case 3: [(.heading, "OPEN ACCESS"), (.paragraph, "Sampling went on for a year."), (.heading, "3. Results"), (.paragraph, "Urchin density rose.")]
         default: [(.paragraph, "Plain page \(page).")]
         }
@@ -68,6 +69,7 @@ struct ReadingPositionTests {
         #expect(await finder.section(for: bookmark(page: 3, text: "Sampling went on for a year."), in: document) == "2. Methods")
         #expect(await finder.section(for: bookmark(page: 3, text: "Urchin density rose."), in: document) == "3. Results")
         #expect(await finder.section(for: bookmark(page: 0, text: ""), in: document) == nil)
+        #expect(await finder.section(for: bookmark(page: 7, text: "Dispersal was wider than expected."), in: document) == "4 DISCUSSION")
         #expect(await BookmarkSectionFinder(extractor: HeadedPagesExtractor(), reach: 1).section(for: bookmark(page: 5, text: ""), in: document) == nil)
     }
 }

@@ -10,8 +10,24 @@ actor RecordingMetadataLookup: MetadataLookup {
         self.result = result
     }
 
+    private var isHeld = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func hold() {
+        isHeld = true
+    }
+
+    func release() {
+        isHeld = false
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+
     func lookup(doi: String) async throws -> PaperMetadata {
         dois.append(doi)
+        if isHeld {
+            await withCheckedContinuation { waiting.append($0) }
+        }
         return try result.get()
     }
 }

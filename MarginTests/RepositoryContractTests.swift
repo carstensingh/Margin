@@ -316,6 +316,18 @@ import Testing
         #expect(authorsOnly.journal == "Journal")
         #expect(authorsOnly.year == 2022)
 
+        let doiOnly = PaperDetailsChange(
+            title: authorsOnly.title,
+            authors: authorsOnly.authors,
+            journal: authorsOnly.journal,
+            year: authorsOnly.year,
+            doi: "10.1234/by-hand"
+        )
+        try await repos.papers.update(id, .details(doiOnly))
+        let handDOI = try #require(try await repos.papers.paper(id))
+        #expect(handDOI.doi == "10.1234/by-hand")
+        #expect(handDOI.metadataSource == .crossref)
+
         let edit = PaperDetailsChange(title: "My Title", authors: ["Me"], journal: nil, year: 1999, doi: "10.1/mine")
         try await repos.papers.update(id, .details(edit))
         try await repos.papers.update(id, .metadata(lookup))

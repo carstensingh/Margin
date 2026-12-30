@@ -141,7 +141,7 @@ struct PaperInfoView: View {
 
     @ViewBuilder private func doiRow(_ paper: PaperSnapshot) -> some View {
         if let doi = paper.doi {
-            ListRow(label: PaperField.doi.title, action: { Task { await model.copyDOI() } }) {
+            ListRow(label: PaperField.doi.title, action: { model.edit(.doi) }) {
                 HStack(spacing: 6) {
                     Text(model.isDOICopied ? "Copied" : doi)
                         .font(AppStyle.font(.subheadline))
@@ -154,7 +154,18 @@ struct PaperInfoView: View {
                 }
                 .foregroundStyle(model.isDOICopied ? AppStyle.success : AppStyle.accent)
             }
-            .accessibilityHint("Copy")
+            .overlay(alignment: .trailing) {
+                Button {
+                    Task { await model.copyDOI() }
+                } label: {
+                    Color.clear
+                        .frame(width: AppStyle.Size.touchTarget, height: AppStyle.Size.touchTarget)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, AppStyle.Spacing.x16 - (AppStyle.Size.touchTarget - AppStyle.Size.icon) / 2)
+                .accessibilityLabel("Copy DOI")
+            }
         } else {
             editableRow(.doi, value: nil)
         }

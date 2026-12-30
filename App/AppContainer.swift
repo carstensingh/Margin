@@ -11,15 +11,18 @@ enum StoreOutcome: Sendable {
 final class AppContainer {
     nonisolated static let uiTestingArgument = "-margin-ui-testing"
 
+    let locations: StorageLocations
     let lastPositions: any LastPositionStoring
     private let open: @Sendable () -> StoreOutcome
     private var sweep: Task<Void, Never>?
 
     init(
-        lastPositions: any LastPositionStoring = DefaultsLastPositionStore(),
+        locations: StorageLocations = AppContainer.defaultLocations(),
+        lastPositions: (any LastPositionStoring)? = nil,
         open: @escaping @Sendable () -> StoreOutcome = AppContainer.openDefaultStore
     ) {
-        self.lastPositions = lastPositions
+        self.locations = locations
+        self.lastPositions = lastPositions ?? DefaultsLastPositionStore(suiteName: locations.defaultsSuiteName)
         self.open = open
     }
 
@@ -38,7 +41,11 @@ final class AppContainer {
     }
 
     nonisolated static var isUITesting: Bool {
+        #if DEBUG
         ProcessInfo.processInfo.arguments.contains(uiTestingArgument)
+        #else
+        false
+        #endif
     }
 
     nonisolated static var isRunningTests: Bool {
@@ -48,6 +55,18 @@ final class AppContainer {
             || environment["XCTestSessionIdentifier"] != nil
             || NSClassFromString("XCTestCase") != nil
     }
+
+    nonisolated static func defaultLocations() -> StorageLocations {
+        #if DEBUG
+        isRunningTests || isUITesting ? throwawayLocations : .live
+        #else
+        .live
+        #endif
+    }
+
+    #if DEBUG
+    nonisolated private static let throwawayLocations = StorageLocations.throwaway()
+    #endif
 
     @Sendable nonisolated static func openDefaultStore() -> StoreOutcome {
         do {

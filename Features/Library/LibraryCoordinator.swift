@@ -117,8 +117,8 @@ final class LibraryCoordinator {
         removal = PaperRemoval(paper: paper, popsOnConfirm: popsOnConfirm)
     }
 
-    func confirmRemoval() async {
-        guard let removal else { return }
+    func confirmRemoval(_ pending: PaperRemoval? = nil) async {
+        guard let removal = pending ?? removal else { return }
         self.removal = nil
         do {
             try await services.repositories.papers.delete(removal.paper.id)
@@ -136,8 +136,8 @@ final class LibraryCoordinator {
         shelfDeletion = ShelfDeletion(shelf: shelf, popsOnConfirm: popsOnConfirm)
     }
 
-    func confirmShelfDeletion() async {
-        guard let shelfDeletion else { return }
+    func confirmShelfDeletion(_ pending: ShelfDeletion? = nil) async {
+        guard let shelfDeletion = pending ?? shelfDeletion else { return }
         self.shelfDeletion = nil
         let id = shelfDeletion.shelf.id
         do {
