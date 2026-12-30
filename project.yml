@@ -1,0 +1,188 @@
+name: Margin
+options:
+  bundleIdPrefix: com.carstensingh
+  deploymentTarget:
+    iOS: "26.0"
+  xcodeVersion: "26.3"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    SUPPORTS_MACCATALYST: "NO"
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
+    SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: "NO"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
+targets:
+  Margin:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: ["**/.gitkeep"]
+      - path: Shared
+        excludes: ["**/.gitkeep"]
+      - path: Features
+        excludes: ["**/.gitkeep"]
+      - path: Services
+        excludes: ["**/.gitkeep"]
+      - path: Persistence
+        excludes: ["**/.gitkeep"]
+    postCompileScripts:
+      - name: Copy fixture PDFs for Debug only
+        basedOnDependencyAnalysis: false
+        script: |
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/PDFs"
+          rm -rf "$DEST"
+          if [ "$CONFIGURATION" = "Debug" ] && ls "$SRCROOT/Fixtures/PDFs"/*.pdf >/dev/null 2>&1; then
+            mkdir -p "$DEST"
+            cp "$SRCROOT/Fixtures/PDFs"/*.pdf "$DEST/"
+          fi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.carstensingh.margin
+        PRODUCT_NAME: Margin
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Margin
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF Document
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.adobe.pdf
+  ReaderLab:
+    type: application
+    platform: iOS
+    sources:
+      - path: ReaderLab
+        excludes: ["**/.gitkeep"]
+      - path: Shared
+        excludes: ["**/.gitkeep"]
+      - path: Services
+        excludes: ["**/.gitkeep"]
+      - path: Features/Reader/ReadingViews
+        excludes: ["**/.gitkeep"]
+      - path: Fixtures/PDFs
+        type: folder
+        buildPhase: resources
+        optional: true
+    preBuildScripts:
+      - name: Ensure fixture PDF folder exists
+        script: mkdir -p "$SRCROOT/Fixtures/PDFs"
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.carstensingh.margin.readerlab
+        PRODUCT_NAME: ReaderLab
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+    info:
+      path: ReaderLab/Info.plist
+      properties:
+        CFBundleDisplayName: ReaderLab
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+  MarginTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: MarginTests
+        excludes: ["**/.gitkeep"]
+      - path: Fixtures/PDFs
+        type: folder
+        buildPhase: resources
+        optional: true
+    preBuildScripts:
+      - name: Ensure fixture PDF folder exists
+        script: mkdir -p "$SRCROOT/Fixtures/PDFs"
+        basedOnDependencyAnalysis: false
+    dependencies:
+      - target: Margin
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.carstensingh.margin.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+  MarginUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: MarginUITests
+        excludes: ["**/.gitkeep"]
+    dependencies:
+      - target: Margin
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.carstensingh.margin.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: Margin
+  ReaderLabTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ReaderLabTests
+        excludes: ["**/.gitkeep"]
+      - path: Fixtures/PDFs
+        type: folder
+        buildPhase: resources
+        optional: true
+    preBuildScripts:
+      - name: Ensure fixture PDF folder exists
+        script: mkdir -p "$SRCROOT/Fixtures/PDFs"
+        basedOnDependencyAnalysis: false
+    dependencies:
+      - target: ReaderLab
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.carstensingh.margin.readerlab.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  Margin:
+    build:
+      targets:
+        Margin: all
+        MarginTests: [test]
+        MarginUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - MarginTests
+        - MarginUITests
+  MarginUI:
+    build:
+      targets:
+        Margin: all
+        MarginUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - MarginUITests
+  ReaderLab:
+    build:
+      targets:
+        ReaderLab: all
+        ReaderLabTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - ReaderLabTests

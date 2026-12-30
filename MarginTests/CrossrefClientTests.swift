@@ -1,0 +1,82 @@
+// Tests for CrossrefClient: the exact request shape and the mapping of replies to CrossrefError.
+import Foundation
+import Testing
+@testable import Margin
+
+struct CrossrefClientTests {
+    private let doi = "10.1002/ece3.7201"
+
+    private func client(_ stub: AnyClass) -> CrossrefClient {
+        CrossrefClient(userAgent: CrossrefClient.userAgent(version: "0.1.0"), protocolClasses: [stub])
+    }
+
+    @Test func userAgentCarriesNoURLUnlessOneIsGiven() {
+        #expect(CrossrefClient.userAgent(version: "0.1.0") == "Margin/0.1.0 (iOS)")
+        #expect(
+            CrossrefClient.userAgent(version: "0.1.0", projectURL: "https://example.org/margin")
+                == "Margin/0.1.0 (iOS; +https://example.org/margin)"
+        )
+    }
+
+    @Test func theRequestIsOneBareGETWithOnlyTheUserAgent() async throws {
+        let found = try await client(CrossrefOKStub.self).lookup(doi: doi)
+
+        var requests = CrossrefOKStub.recorded.stream.makeAsyncIterator()
+        let request = try #require(await requests.next())
+        #expect(request.url?.absoluteString == "https://api.crossref.org/works/10.1002/ece3.7201")
+        #expect(request.url?.query == nil)
+        #expect(request.httpMethod == "GET")
+        #expect(request.httpBody == nil)
+        #expect(request.httpBodyStream == nil)
+        #expect(request.allHTTPHeaderFields == ["User-Agent": "Margin/0.1.0 (iOS)"])
+        #expect(found == PaperMetadata(
+            title: "Seed dispersal by carnivores",
+            authors: ["Ana Ruiz"],
+            journal: "Ecology and Evolution",
+            year: 2021,
+            source: .crossref
+        ))
+    }
+
+    @Test func notFoundMapsToNotFound() async {
+        await #expect(throws: CrossrefError.notFound) {
+            try await client(CrossrefNotFoundStub.self).lookup(doi: doi)
+        }
+    }
+
+    @Test func rateLimitCarriesRetryAfterAndHoldsTheNextLookup() async throws {
+        let limited = client(CrossrefRateLimitedStub.self)
+        await #expect(throws: CrossrefError.rateLimited(retryAfter: 120)) {
+            try await limited.lookup(doi: doi)
+        }
+        do {
+            _ = try await limited.lookup(doi: doi)
+            Issue.record("The second lookup should be held back")
+        } catch CrossrefError.rateLimited(let retryAfter) {
+            let remaining = try #require(retryAfter)
+            #expect(remaining < 120)
+            #expect(remaining > 100)
+        }
+    }
+
+    @Test func badJSONMapsToDecoding() async {
+        await #expect(throws: CrossrefError.decoding) {
+            try await client(CrossrefBadJSONStub.self).lookup(doi: doi)
+        }
+    }
+
+    @Test func offlineAndTimeoutMapToOffline() async {
+        await #expect(throws: CrossrefError.offline) {
+            try await client(CrossrefOfflineStub.self).lookup(doi: doi)
+        }
+        await #expect(throws: CrossrefError.offline) {
+            try await client(CrossrefTimeoutStub.self).lookup(doi: doi)
+        }
+    }
+
+    @Test func aMalformedDOIIsRejectedBeforeAnyRequest() async {
+        await #expect(throws: CrossrefError.invalidDOI) {
+            try await client(CrossrefOfflineStub.self).lookup(doi: "kelp forests")
+        }
+    }
+}

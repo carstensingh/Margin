@@ -1,0 +1,119 @@
+// Scrolling one-column view of the paper's extracted text, matching frame 05.
+import SwiftUI
+
+@MainActor
+final class ReflowedLandingBudget {
+    private var token = 0
+    private var remaining = 0
+
+    func reset(for jump: ReflowedJump) {
+        token = jump.token
+        remaining = 3
+    }
+
+    func spend(for jump: ReflowedJump) -> Bool {
+        guard jump.token == token, remaining > 0 else { return false }
+        remaining -= 1
+        return true
+    }
+}
+
+struct ReflowedItemEdge: Equatable, Sendable {
+    var targetTop: CGFloat?
+    var coversTop: Bool
+}
+
+struct ReflowedPageView: View {
+    let model: ReflowedReadingModel
+
+    @State private var position = ScrollPosition(idType: String.self)
+    @State private var budget = ReflowedLandingBudget()
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: ReadingStyle.blockSpacing) {
+                    ForEach(0..<max(model.paper.pageCount, 0), id: \.self) { page in
+                        if let items = model.items[page] {
+                            if items.isEmpty {
+                                Color.clear
+                                    .frame(height: 0)
+                                    .id(ReflowedReadingModel.placeholderID(page))
+                            }
+                            ForEach(items) { item in
+                                let isTarget = item.id == model.jump?.id
+                                ReflowedBlockView(item: item, model: model)
+                                    .onGeometryChange(for: ReflowedItemEdge.self) { proxy in
+                                        let frame = proxy.frame(in: .scrollView)
+                                        let line = ReadingStyle.reflowedTopInset + 1
+                                        return ReflowedItemEdge(
+                                            targetTop: isTarget ? frame.minY.rounded() : nil,
+                                            coversTop: frame.minY <= line && frame.maxY > line
+                                        )
+                                    } action: { edge in
+                                        moved(item.id, to: edge)
+                                    }
+                            }
+                        } else {
+                            Color.clear
+                                .frame(height: 400)
+                                .id(ReflowedReadingModel.placeholderID(page))
+                                .task { await model.load(page: page) }
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollPosition($position, anchor: .top)
+            .onScrollPhaseChange { _, phase in
+                if phase == .tracking || phase == .interacting {
+                    model.userScrolled()
+                }
+                if phase != .tracking {
+                    model.scrollPhaseChanged(isMoving: phase != .idle)
+                }
+            }
+            .contentMargins(.top, ReadingStyle.reflowedTopInset, for: .scrollContent)
+            .contentMargins(.bottom, ReadingStyle.reflowedBottomFade, for: .scrollContent)
+            .scrollIndicators(.hidden)
+            fade(from: .bottom, height: ReadingStyle.reflowedBottomFade)
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+        .overlay(alignment: .top) {
+            VStack(spacing: 0) {
+                ReadingStyle.page
+                    .ignoresSafeArea(.container, edges: .top)
+                    .frame(height: 0)
+                fade(from: .top, height: ReadingStyle.reflowedTopInset)
+            }
+        }
+        .background(ReadingStyle.page.ignoresSafeArea())
+        .environment(\.openURL, OpenURLAction { url in
+            model.open(url) ? .handled : .systemAction
+        })
+        .onChange(of: model.jump, initial: true) { _, jump in
+            guard let jump else { return }
+            budget.reset(for: jump)
+            position.scrollTo(id: jump.id, anchor: .top)
+        }
+    }
+
+    private func moved(_ id: String, to edge: ReflowedItemEdge) {
+        if edge.coversTop {
+            model.visibleItemChanged(id)
+        }
+        guard let top = edge.targetTop, let jump = model.jump, jump.id == id else { return }
+        guard abs(top - ReadingStyle.reflowedTopInset) >= 1, budget.spend(for: jump) else { return }
+        position.scrollTo(id: id, anchor: UnitPoint(x: 0.5, y: 0.0001 * CGFloat(jump.token % 2 + 1)))
+    }
+
+    private func fade(from edge: UnitPoint, height: CGFloat) -> some View {
+        LinearGradient(
+            colors: [ReadingStyle.page, ReadingStyle.page.opacity(0)],
+            startPoint: edge,
+            endPoint: edge == .top ? .bottom : .top
+        )
+        .frame(height: height)
+        .allowsHitTesting(false)
+    }
+}

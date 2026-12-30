@@ -1,0 +1,219 @@
+// Selectable paragraph text on UITextView: draws highlight marks, reports selections, link and mark taps.
+import SwiftUI
+import UIKit
+
+struct ReflowedMark: Equatable, Sendable {
+    var id: HighlightID
+    var range: NSRange
+    var color: HighlightColor
+}
+
+final class ReflowedMarkTextView: UITextView {
+    var marks: [ReflowedMark] = [] {
+        didSet {
+            if marks != oldValue { setNeedsLayout() }
+        }
+    }
+
+    private var markLayers: [CAShapeLayer] = []
+    private var observesStyle = false
+    private var markAreas: [(id: HighlightID, rects: [CGRect])] = []
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        drawMarks()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard !observesStyle else { return }
+        observesStyle = true
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: ReflowedMarkTextView, _: UITraitCollection) in
+            view.setNeedsLayout()
+        }
+    }
+
+    func mark(at point: CGPoint) -> HighlightID? {
+        markAreas.first { area in area.rects.contains { $0.contains(point) } }?.id
+    }
+
+    func lineRects(for range: NSRange) -> [CGRect] {
+        guard
+            let start = position(from: beginningOfDocument, offset: range.location),
+            let end = position(from: start, offset: range.length),
+            let span = textRange(from: start, to: end)
+        else { return [] }
+        var lines: [CGRect] = []
+        for rect in segments(for: range) ?? selectionRects(for: span).map(\.rect) where rect.width > 0.5 && !rect.isNull {
+            if let last = lines.indices.last, abs(lines[last].midY - rect.midY) < 2 {
+                lines[last] = lines[last].union(rect)
+            } else {
+                lines.append(rect)
+            }
+        }
+        return lines
+    }
+
+    private func segments(for range: NSRange) -> [CGRect]? {
+        guard
+            let layout = textLayoutManager,
+            let content = layout.textContentManager,
+            let start = content.location(content.documentRange.location, offsetBy: range.location),
+            let end = content.location(start, offsetBy: range.length),
+            let span = NSTextRange(location: start, end: end)
+        else { return nil }
+        var found: [CGRect] = []
+        let inset = textContainerInset
+        layout.enumerateTextSegments(in: span, type: .standard, options: []) { _, frame, _, _ in
+            found.append(frame.offsetBy(dx: inset.left, dy: inset.top))
+            return true
+        }
+        return found.isEmpty ? nil : found
+    }
+
+    private func drawMarks() {
+        markLayers.forEach { $0.removeFromSuperlayer() }
+        markLayers = []
+        markAreas = []
+        for mark in marks {
+            let lines = lineRects(for: mark.range)
+            guard !lines.isEmpty else { continue }
+            let path = UIBezierPath()
+            for (index, line) in lines.enumerated() {
+                var corners: UIRectCorner = []
+                if index == 0 { corners.formUnion([.topLeft, .topRight]) }
+                if index == lines.count - 1 { corners.formUnion([.bottomLeft, .bottomRight]) }
+                let radius = ReadingStyle.markRadius
+                path.append(UIBezierPath(
+                    roundedRect: line.insetBy(dx: -ReadingStyle.markOutset, dy: 0),
+                    byRoundingCorners: corners,
+                    cornerRadii: CGSize(width: radius, height: radius)
+                ))
+            }
+            let shape = CAShapeLayer()
+            shape.path = path.cgPath
+            shape.fillColor = UIColor(AppStyle.highlight(mark.color)).resolvedColor(with: traitCollection).cgColor
+            layer.insertSublayer(shape, at: 0)
+            markLayers.append(shape)
+            markAreas.append((mark.id, lines))
+        }
+    }
+}
+
+struct ReflowedTextView: UIViewRepresentable {
+    let text: NSAttributedString
+    let marks: [ReflowedMark]
+    let isActive: Bool
+    let refresh: Int
+    let onSelect: (NSRange?, CGRect) -> Void
+    let onLink: (URL) -> Void
+    let onMark: (HighlightID) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> ReflowedMarkTextView {
+        let view = ReflowedMarkTextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.clipsToBounds = false
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.linkTextAttributes = [:]
+        view.tintColor = UIColor(ReadingStyle.accent)
+        view.delegate = context.coordinator
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ view: ReflowedMarkTextView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        if !view.attributedText.isEqual(to: text) {
+            view.attributedText = text
+        }
+        view.marks = marks
+        if coordinator.wasActive, !isActive, view.selectedRange.length > 0 {
+            view.selectedTextRange = nil
+        }
+        coordinator.wasActive = isActive
+        if coordinator.refresh != refresh {
+            coordinator.refresh = refresh
+            if isActive { coordinator.report(view) }
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: ReflowedMarkTextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? ReadingStyle.columnWidth
+        guard width.isFinite, width > 0 else { return nil }
+        let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: fitted.height.rounded(.up))
+    }
+
+    static func dismantleUIView(_ view: ReflowedMarkTextView, coordinator: Coordinator) {
+        if coordinator.wasActive {
+            coordinator.parent.onSelect(nil, .zero)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
+        var parent: ReflowedTextView
+        var wasActive = false
+        var refresh = 0
+
+        init(_ parent: ReflowedTextView) {
+            self.parent = parent
+            self.refresh = parent.refresh
+        }
+
+        func report(_ view: UITextView) {
+            let range = view.selectedRange
+            var frame = CGRect.zero
+            if range.length > 0, let marked = view as? ReflowedMarkTextView {
+                let union = marked.lineRects(for: range).reduce(CGRect.null) { $0.union($1) }
+                frame = union.isNull ? .zero : view.convert(union, to: nil)
+            }
+            let selected: NSRange? = range.length > 0 && frame != .zero ? range : nil
+            Task { @MainActor [weak self] in
+                self?.parent.onSelect(selected, frame)
+            }
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            report(textView)
+        }
+
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+            UIMenu(children: [])
+        }
+
+        func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
+            guard case .link(let url) = textItem.content else { return defaultAction }
+            return UIAction { [weak self] _ in
+                self?.parent.onLink(url)
+            }
+        }
+
+        func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
+            nil
+        }
+
+        @objc func tapped(_ recognizer: UITapGestureRecognizer) {
+            guard let view = recognizer.view as? ReflowedMarkTextView, view.selectedRange.length == 0 else { return }
+            if let id = view.mark(at: recognizer.location(in: view)) {
+                parent.onMark(id)
+            }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+    }
+}
