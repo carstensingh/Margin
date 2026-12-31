@@ -19,22 +19,29 @@ enum ReadingStyle {
     static let hairline = AppStyle.lineHairline
     static let shadow = AppStyle.shadow
 
-    static let textGutter: CGFloat = 28
+    static let textGutter = AppStyle.Spacing.readerTextGutter
     static let blockSpacing: CGFloat = 16
     static let reflowedTopInset: CGFloat = 80
     static let chromeBand: CGFloat = 50
+    static let controlsSheetHeight = AppStyle.Size.readerControlsSheet
+    static let popupWidth = AppStyle.Size.popupWidth
+    static let popupRadius = AppStyle.Radius.popup
+    static let popupImageFill = AppStyle.popupFill
+    static let reflowedHandleDot: CGFloat = 12
+    static let noteIcon: CGFloat = 16
+    static let noteLine: CGFloat = 18
     static let reflowedBottomFade: CGFloat = 114
     static let columnTopInset: CGFloat = 58
     static let columnBottomInset: CGFloat = 88
     static let columnTrailingInset: CGFloat = 34
-    static let pillHeight: CGFloat = 44
+    static let pillHeight = AppStyle.Size.glassButton
     static let pillTrailing: CGFloat = 24
     static let pillBottom: CGFloat = 80
-    static let iconSize: CGFloat = 24
+    static let iconSize = AppStyle.Size.icon
     static let cropSpacing: CGFloat = 8
     static let placeholderSpacing: CGFloat = 12
     static let fallbackPageSize = CGSize(width: 612, height: 792)
-    static let cropRadius: CGFloat = 6
+    static let cropRadius = AppStyle.Radius.cover
     static let columnWidth: CGFloat = 346
     static let panFade: CGFloat = 24
     static let panIndicator = CGSize(width: 6, height: 3)
@@ -50,12 +57,12 @@ enum ReadingStyle {
     static let scriptScale: CGFloat = 0.65
     static let superscriptRise: CGFloat = 0.33
     static let subscriptDrop: CGFloat = -0.15
-    static let bodySize: CGFloat = 18
-    static let bodyLine: CGFloat = 28
-    static let sectionSize: CGFloat = 20
-    static let sectionLine: CGFloat = 26
-    static let quoteSize: CGFloat = 16
-    static let quoteLine: CGFloat = 23
+    static let bodySize = AppStyle.TextStyle.readingBody.size
+    static let bodyLine = AppStyle.TextStyle.readingBody.lineHeight
+    static let sectionSize = AppStyle.TextStyle.section.size
+    static let sectionLine = AppStyle.TextStyle.section.lineHeight
+    static let quoteSize = AppStyle.TextStyle.quote.size
+    static let quoteLine = AppStyle.TextStyle.quote.lineHeight
 
     static func body(scale: CGFloat, face: ReadingFace = .charter) -> Font {
         reading(face.regular, size: bodySize * scale, weight: .regular, relativeTo: .body)

@@ -12,7 +12,7 @@ private struct FailingExtractor: TextExtracting {
 
 @MainActor
 struct ReadingModelFixtureTests {
-    private let silent = ReadingEvents(onSelection: { _ in }, onReferenceMention: { _ in }, onPositionChange: { _ in })
+    private let silent = ReadingEvents(onReferenceMention: { _ in }, onPositionChange: { _ in })
 
     @Test func offScreenCropsAreEvictedDownToTheLimit() async throws {
         let paper = PaperHandle(id: PaperID(), fileURL: Fixture.url("04-single-column-math"), pageCount: 19)

@@ -44,10 +44,12 @@ struct ReferenceMentionDetectorTests {
         let styled = detector.attributed("See Figure 2 and Table 1.", pageIndex: 7)
         let links = styled.runs.compactMap(\.link)
         #expect(links.count == 2)
-        #expect(links.compactMap(detector.mention(from:)) == [
+        #expect(links.compactMap { ReferenceLinkAdapter().event(for: $0) }.map { event -> ReferenceMention in
+            switch event { case .mentionTapped(let mention): mention }
+        } == [
             ReferenceMention(kind: .figure, label: "Figure 2", pageIndex: 7),
             ReferenceMention(kind: .table, label: "Table 1", pageIndex: 7)
         ])
-        #expect(detector.mention(from: try #require(URL(string: "https://example.com/figure?label=Figure%202&page=1"))) == nil)
+        #expect(ReferenceLinkAdapter().event(for: try #require(URL(string: "https://example.com/figure?label=Figure%202&page=1"))) == nil)
     }
 }

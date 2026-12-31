@@ -19,13 +19,11 @@ enum ReflowedParagraphText {
         let style = NSMutableParagraphStyle()
         style.minimumLineHeight = line
         style.maximumLineHeight = line
-        let lift = max(line - font.lineHeight, 0) / 2
         let accent = UIColor(ReadingStyle.accent)
         let result = NSMutableAttributedString(string: text, attributes: [
             .font: font,
             .foregroundColor: color,
-            .paragraphStyle: style,
-            .baselineOffset: lift
+            .paragraphStyle: style
         ])
         for link in links {
             result.addAttributes([
@@ -37,7 +35,7 @@ enum ReflowedParagraphText {
         }
         let size = base * scale
         for range in raised {
-            result.addAttributes([.font: small, .baselineOffset: lift + size * ReadingStyle.superscriptRise], range: NSRange(range, in: text))
+            result.addAttributes([.font: small, .baselineOffset: size * ReadingStyle.superscriptRise], range: NSRange(range, in: text))
         }
         var cursor = text.startIndex
         var offset = 0
@@ -47,10 +45,17 @@ enum ReflowedParagraphText {
                 let upper = text.index(lower, offsetBy: run.range.count, limitedBy: text.endIndex)
             else { break }
             let rise = run.kind == .superscript ? ReadingStyle.superscriptRise : ReadingStyle.subscriptDrop
-            result.addAttributes([.font: small, .baselineOffset: lift + size * rise], range: NSRange(lower..<upper, in: text))
+            result.addAttributes([.font: small, .baselineOffset: size * rise], range: NSRange(lower..<upper, in: text))
             cursor = upper
             offset = run.range.upperBound
         }
         return result
+    }
+
+    static func lift(of text: NSAttributedString) -> CGFloat {
+        guard text.length > 0 else { return 0 }
+        let attributes = text.attributes(at: 0, effectiveRange: nil)
+        guard let style = attributes[.paragraphStyle] as? NSParagraphStyle, let font = attributes[.font] as? UIFont else { return 0 }
+        return max(style.minimumLineHeight - font.lineHeight, 0) / 2
     }
 }

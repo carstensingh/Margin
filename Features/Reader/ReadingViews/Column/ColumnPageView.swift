@@ -8,15 +8,6 @@ private struct MarkKey: Equatable {
     var steps: Int
 }
 
-@MainActor
-final class ColumnTravel {
-    var offset: CGFloat = 0
-    var screen: CGFloat = 0
-    var landing: CGFloat = 0
-    var touched = false
-    var landings = 0
-}
-
 struct ColumnSelectionPress: UIGestureRecognizerRepresentable {
     let onBegin: (CGPoint) -> Void
     let onMove: (CGPoint) -> Void
@@ -42,9 +33,12 @@ struct ColumnPageView: View {
 
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var overscroll: CGFloat = 0
-    @State private var travel = ColumnTravel()
 
     private let stepThreshold: CGFloat = 56
+
+    private var travel: ColumnTravel {
+        model.travel
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -195,7 +189,7 @@ struct ColumnPageView: View {
                     AppStyle.highlight(mark.color)
                         .frame(width: placed.width, height: placed.height)
                         .offset(x: placed.minX, y: placed.minY)
-                        .onTapGesture { model.highlights.onTap(mark.id) }
+                        .onTapGesture { model.highlights.mediator.send(.markTapped(mark.id)) }
                 }
             }
             ForEach(Array(model.selectedRects.enumerated()), id: \.offset) { _, rect in

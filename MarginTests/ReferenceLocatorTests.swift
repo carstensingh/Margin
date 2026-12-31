@@ -85,6 +85,9 @@ struct ReferenceLocatorTests {
         #expect(ReferenceLabel.label(ofCaption: "Seeds of Juniperus") == nil)
         #expect(ReferenceLabel.equationNumber(in: "y = a + b (2.12)") == "2.12")
         #expect(ReferenceLabel.equationNumber(in: "y = a + b") == nil)
+        #expect(ReferenceLabel.equationNumber(in: "ZG(H) exp(Jxy) ωD(dσx), (1.1) {x,y}∈E x∈V") == "1.1")
+        #expect(ReferenceLabel.equationNumber(in: "(3a) y = f(2) + g(x)") == "3a")
+        #expect(ReferenceLabel.equationNumber(in: "y = f(2) + g(x)") == nil)
     }
 
     @Test func theChainFindsFiguresAndTablesAndFallsBackToAPage() async {
@@ -94,6 +97,18 @@ struct ReferenceLocatorTests {
         #expect(await chain.locate(mention(.figure, "Figure 12", page: 1), in: document) == .unknown(pageIndex: 3))
         #expect(await chain.locate(mention(.figure, "Figure 9", page: 1), in: document) == .unknown(pageIndex: 1))
         #expect(CaptionHandler.order(around: 1, count: 4) == [1, 2, 0, 3])
+    }
+
+    @Test func theCaptionSearchStopsThreePagesFromTheMention() async {
+        var far: [Int: [TextBlock]] = [:]
+        for page in 0..<9 { far[page] = [block(.paragraph, "Plain page.", CGRect(x: 40, y: 600, width: 300, height: 40), 0)] }
+        far[7] = [
+            block(.figure, "", CGRect(x: 40, y: 500, width: 300, height: 200), 0),
+            block(.caption, "Fig. 1. A drawing far from the mention.", CGRect(x: 40, y: 480, width: 300, height: 12), 1)
+        ]
+        let chain = ReferenceLocatorChain.make(extractor: FixedPagesExtractor(pages: far), pages: StubPageCounter(count: 9))
+        #expect(await chain.locate(mention(.figure, "Figure 1", page: 4), in: document) == .found(kind: .figure, pageIndex: 7, bounds: CGRect(x: 40, y: 500, width: 300, height: 200)))
+        #expect(await chain.locate(mention(.figure, "Figure 1", page: 3), in: document) == .unknown(pageIndex: 3))
     }
 
     @Test func aCaptionWhoseDrawingSitsOnANearbyPageStillFindsIt() async {

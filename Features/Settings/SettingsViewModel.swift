@@ -13,7 +13,13 @@ struct SettingsOption: Identifiable, Equatable {
 final class SettingsViewModel {
     let version: String
     private(set) var shelves: [ShelfSnapshot] = []
-    private var revision = 0
+    private(set) var appearance: AppearanceChoice
+    private(set) var readingFont: ReadingFontChoice
+    private(set) var textSize: TextSizeChoice
+    private(set) var defaultView: ReadingMode
+    private(set) var openPapersAt: OpenPositionChoice
+    private(set) var scannedPDFs: ScannedPDFChoice
+    private(set) var storedImportShelf: ImportShelfChoice
     @ObservationIgnored private let services: LibraryServices
     @ObservationIgnored private let coordinator: LibraryCoordinator
 
@@ -21,6 +27,25 @@ final class SettingsViewModel {
         self.services = services
         self.coordinator = coordinator
         self.version = version
+        let settings = services.settings
+        appearance = settings.appearance
+        readingFont = settings.readingFont
+        textSize = settings.textSize
+        defaultView = settings.defaultView
+        openPapersAt = settings.openPapersAt
+        scannedPDFs = settings.scannedPDFs
+        storedImportShelf = settings.importShelf
+    }
+
+    private func readSettings() {
+        let settings = services.settings
+        appearance = settings.appearance
+        readingFont = settings.readingFont
+        textSize = settings.textSize
+        defaultView = settings.defaultView
+        openPapersAt = settings.openPapersAt
+        scannedPDFs = settings.scannedPDFs
+        storedImportShelf = settings.importShelf
     }
 
     static var bundleVersion: String {
@@ -43,7 +68,7 @@ final class SettingsViewModel {
     func reload() async {
         do {
             shelves = try await services.repositories.shelves.all()
-            revision += 1
+            readSettings()
         } catch {
             services.record(error, "Settings not loaded")
         }
@@ -54,21 +79,19 @@ final class SettingsViewModel {
     }
 
     func options(for kind: SettingsChoiceKind) -> [SettingsOption] {
-        _ = revision
-        let settings = services.settings
         switch kind {
         case .appearance:
-            return AppearanceChoice.allCases.map { option($0.rawValue, $0.title, $0 == settings.appearance) }
+            return AppearanceChoice.allCases.map { option($0.rawValue, $0.title, $0 == appearance) }
         case .readingFont:
-            return ReadingFontChoice.allCases.map { option($0.rawValue, $0.title, $0 == settings.readingFont) }
+            return ReadingFontChoice.allCases.map { option($0.rawValue, $0.title, $0 == readingFont) }
         case .textSize:
-            return TextSizeChoice.allCases.map { option($0.rawValue, $0.title, $0 == settings.textSize) }
+            return TextSizeChoice.allCases.map { option($0.rawValue, $0.title, $0 == textSize) }
         case .defaultView:
-            return ReadingMode.allCases.map { option($0.rawValue, $0.title, $0 == settings.defaultView) }
+            return ReadingMode.allCases.map { option($0.rawValue, $0.title, $0 == defaultView) }
         case .openPapersAt:
-            return OpenPositionChoice.allCases.map { option($0.rawValue, $0.title, $0 == settings.openPapersAt) }
+            return OpenPositionChoice.allCases.map { option($0.rawValue, $0.title, $0 == openPapersAt) }
         case .scannedPDFs:
-            return ScannedPDFChoice.allCases.map { option($0.rawValue, $0.title, $0 == settings.scannedPDFs) }
+            return ScannedPDFChoice.allCases.map { option($0.rawValue, $0.title, $0 == scannedPDFs) }
         case .importShelf:
             let current = importShelf
             return [
@@ -84,30 +107,38 @@ final class SettingsViewModel {
         case .appearance:
             guard let choice = AppearanceChoice(rawValue: option.id) else { return }
             settings.appearance = choice
+            appearance = choice
             coordinator.appearance = choice
         case .readingFont:
             guard let choice = ReadingFontChoice(rawValue: option.id) else { return }
             settings.readingFont = choice
+            readingFont = choice
         case .textSize:
             guard let choice = TextSizeChoice(rawValue: option.id) else { return }
             settings.textSize = choice
+            textSize = choice
         case .defaultView:
             guard let choice = ReadingMode(rawValue: option.id) else { return }
             settings.defaultView = choice
+            defaultView = choice
         case .openPapersAt:
             guard let choice = OpenPositionChoice(rawValue: option.id) else { return }
             settings.openPapersAt = choice
+            openPapersAt = choice
         case .scannedPDFs:
             guard let choice = ScannedPDFChoice(rawValue: option.id) else { return }
             settings.scannedPDFs = choice
+            scannedPDFs = choice
         case .importShelf:
+            let choice: ImportShelfChoice
             if let id = UUID(uuidString: option.id) {
-                settings.importShelf = .shelf(ShelfID(id))
+                choice = .shelf(ShelfID(id))
             } else {
-                settings.importShelf = option.id == "unshelved" ? .unshelved : .askEachTime
+                choice = option.id == "unshelved" ? .unshelved : .askEachTime
             }
+            settings.importShelf = choice
+            storedImportShelf = choice
         }
-        revision += 1
     }
 
     func showChoice(_ kind: SettingsChoiceKind) {
@@ -123,7 +154,7 @@ final class SettingsViewModel {
     }
 
     private var importShelf: ImportShelfChoice {
-        let stored = services.settings.importShelf
+        let stored = storedImportShelf
         if case .shelf(let id) = stored, !shelves.contains(where: { $0.id == id }) {
             return .askEachTime
         }

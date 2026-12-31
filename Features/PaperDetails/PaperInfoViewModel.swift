@@ -53,6 +53,8 @@ final class PaperInfoViewModel {
     @ObservationIgnored private let coordinator: LibraryCoordinator
     @ObservationIgnored private let copy: @MainActor (String) -> Void
     @ObservationIgnored private let copiedDuration: Duration
+    @ObservationIgnored private var copiedReset: Task<Void, Never>?
+    @ObservationIgnored private var lookup: Task<Void, Never>?
 
     init(
         paperID: PaperID,
@@ -123,12 +125,41 @@ final class PaperInfoViewModel {
         }
     }
 
-    func copyDOI() async {
-        guard let doi = paper?.doi, !isDOICopied else { return }
+    @discardableResult
+    func copyDOI() -> Task<Void, Never>? {
+        guard let doi = paper?.doi, !isDOICopied else { return copiedReset }
         copy(doi)
         isDOICopied = true
         UIAccessibility.post(notification: .announcement, argument: "Copied")
-        try? await Task.sleep(for: copiedDuration)
+        let duration = copiedDuration
+        let reset = Task { [weak self] in
+            do {
+                try await Task.sleep(for: duration)
+            } catch {
+                return
+            }
+            self?.isDOICopied = false
+        }
+        copiedReset = reset
+        return reset
+    }
+
+    @discardableResult
+    func startFindingInformation() -> Task<Void, Never> {
+        lookup?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await findInformation()
+        }
+        lookup = task
+        return task
+    }
+
+    func stop() {
+        copiedReset?.cancel()
+        copiedReset = nil
+        lookup?.cancel()
+        lookup = nil
         isDOICopied = false
     }
 
@@ -189,9 +220,10 @@ final class PaperInfoViewModel {
             license: paper.license,
             shelfIDs: paper.shelfIDs
         )
-        let document = DocumentHandle(paperID: paperID, fileURL: services.fileStore.url(for: paper.fileName))
+        let handle = DocumentHandle(paperID: paperID, fileURL: services.fileStore.url(for: paper.fileName))
+        let document = OpenedDocument(handle: handle, title: nil, authors: [])
         let filled = await services.metadata.fill(draft, document: document, doi: doi)
-        guard filled.metadataSource == .crossref else { return }
+        guard filled.metadataSource == .crossref, !Task.isCancelled else { return }
         let found = PaperMetadata(
             title: filled.title,
             authors: filled.authors,

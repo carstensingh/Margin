@@ -20,16 +20,8 @@ final class StubReadingStrategy: ReadingViewStrategy {
         return AnyReadingView(EmptyView())
     }
 
-    func position(from visibleRegion: VisibleRegion) -> ReadingPosition {
-        ReadingPosition(pageIndex: visibleRegion.pageIndex, anchor: nil, mode: mode)
-    }
-
     func scroll(to position: ReadingPosition) {
         scrolled.append(position)
-    }
-
-    func highlightRects(for anchor: TextAnchor) -> [PageRect] {
-        []
     }
 }
 
@@ -62,6 +54,10 @@ struct StubPaperFiles: PaperFileStoring {
     }
 
     func delete(fileName: String) throws {}
+
+    func byteCount(of fileName: String) -> Int64? {
+        nil
+    }
 }
 
 struct StubPageCounter: PageCounting {

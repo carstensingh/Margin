@@ -36,7 +36,7 @@ struct SheetHeader: View {
                 .opacity(canConfirm ? 1 : 0.4)
             }
         }
-        .padding(.top, 24)
+        .padding(.top, AppStyle.Spacing.x24)
         .padding(.bottom, AppStyle.Spacing.x8)
         .padding(.horizontal, AppStyle.Spacing.contentGutter)
     }

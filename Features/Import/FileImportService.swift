@@ -16,15 +16,18 @@ struct FileImportService: FileImporting {
         inspector: any PDFFileInspecting,
         inbox: ImportInbox,
         doiFinder: any DOIFinding = MetadataChain.doiFinder(),
-        lookup: (any MetadataLookup)? = nil
+        lookup: (any MetadataLookup)? = nil,
+        lookups: MetadataLookupTasks = MetadataLookupTasks()
     ) -> FileImportService {
-        let metadata = MetadataChain.sources(lookup: lookup, inspector: inspector)
+        let paced = lookup.map { PacedMetadataLookup(lookup: $0) }
+        let metadata = MetadataChain.sources(lookup: paced)
         let chain = PDFImportHandler(
             papers: papers,
             fileStore: fileStore,
             inspector: inspector,
             doiFinder: doiFinder,
             metadata: metadata,
+            lookups: lookups,
             next: UnsupportedFileHandler()
         )
         return FileImportService(chain: chain, inbox: inbox)

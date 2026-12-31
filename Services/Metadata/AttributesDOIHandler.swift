@@ -2,19 +2,11 @@
 import Foundation
 import PDFKit
 
-struct AttributesDOIHandler: DOIFinderHandler {
+struct AttributesDOIHandler: PDFDOIHandler {
     let next: (any DOIFinderHandler)?
 
-    func findDOI(in document: DocumentHandle) async -> String? {
-        if let doi = attributeDOI(at: document.fileURL) {
-            return doi
-        }
-        return await next?.findDOI(in: document)
-    }
-
-    private func attributeDOI(at url: URL) -> String? {
-        guard let document = PDFDocument(url: url) else { return nil }
-        let attributes = document.documentAttributes ?? [:]
+    func doi(in pdf: PDFDocument) -> String? {
+        let attributes = pdf.documentAttributes ?? [:]
         var candidates = attributes
             .filter { ($0.key.base as? String)?.lowercased() == "doi" }
             .compactMap { $0.value as? String }

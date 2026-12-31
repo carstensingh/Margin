@@ -114,17 +114,19 @@ struct MathColumnExtractionTests {
         let reader = TextExtractionActor()
         let handler = MathColumnExtractionHandler(reader: reader, next: PDFKitExtractionHandler(reader: reader, next: nil))
         for page in 0..<pages {
-            #expect(await !handler.canHandle(page: page, of: fixture(name)))
             let passed = try await handler.extract(page: page, of: fixture(name))
             let direct = try await reader.pdfKitText(page: page, of: fixture(name))
             #expect(passed == direct)
         }
     }
 
-    @Test func mathColumnHandlerClaimsOnlyEquationDensePages() async {
-        let handler = MathColumnExtractionHandler(reader: TextExtractionActor(), next: nil)
-        #expect(await handler.canHandle(page: 5, of: fixture("02-two-column-physics")))
-        #expect(await !handler.canHandle(page: 0, of: fixture("02-two-column-physics")))
-        #expect(await !handler.canHandle(page: 0, of: fixture("05-scanned-medicine")))
+    @Test func mathColumnHandlerClaimsOnlyEquationDensePages() async throws {
+        let handler = MathColumnExtractionHandler(reader: TextExtractionActor(), next: RecordingExtractionHandler())
+        let next = try #require(handler.next as? RecordingExtractionHandler)
+        _ = try await handler.extract(page: 5, of: fixture("02-two-column-physics"))
+        #expect(await next.log.pages.isEmpty)
+        _ = try await handler.extract(page: 0, of: fixture("02-two-column-physics"))
+        _ = try await handler.extract(page: 0, of: fixture("05-scanned-medicine"))
+        #expect(await next.log.pages == [0, 0])
     }
 }

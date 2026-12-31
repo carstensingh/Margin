@@ -116,7 +116,7 @@ struct HighlightFlowTests {
         #expect(stored.color == .rose)
         #expect(colors.lastColor == .rose)
         await reader.reloadHighlights()
-        reader.highlighting.onTap(stored.id)
+        reader.highlighting.mediator.send(.markTapped(stored.id))
         let again = try #require(reader.note)
         #expect(again.note == "Key number.")
         again.section = "   "
@@ -154,7 +154,8 @@ struct HighlightFlowTests {
         #expect(reader.highlighting.marks.map(\.id) == [saved.id])
         #expect(reader.selection == nil)
         reader.showHighlights()
-        let list = try #require(reader.highlightsList)
+        let coordinator = HighlightsCoordinator(papers: InMemoryPaperRepository(library: library), highlights: repository, open: { _, _ in }, close: {})
+        let list = coordinator.makeViewModel(for: paper, open: { reader.openHighlight($0) }, close: { reader.showsHighlights = false })
         await list.load()
         #expect(reader.showsHighlights)
         list.select(try #require(list.rows.first))

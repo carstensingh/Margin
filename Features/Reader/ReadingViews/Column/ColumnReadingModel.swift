@@ -12,6 +12,15 @@ struct ColumnMark: Equatable, Sendable, Identifiable {
 }
 
 @MainActor
+final class ColumnTravel {
+    var offset: CGFloat = 0
+    var screen: CGFloat = 0
+    var landing: CGFloat = 0
+    var touched = false
+    var landings = 0
+}
+
+@MainActor
 @Observable
 final class ColumnReadingModel {
     enum Landing: Sendable {
@@ -38,7 +47,8 @@ final class ColumnReadingModel {
     @ObservationIgnored private let renderer: PageImageRenderer
     @ObservationIgnored private let events: ReadingEvents
     @ObservationIgnored private var loadTask: Task<Void, Never>?
-    @ObservationIgnored private let anchors = TextAnchorService()
+    @ObservationIgnored private let anchors: TextAnchorService
+    @ObservationIgnored let travel = ColumnTravel()
     @ObservationIgnored private var selectionStart: CGPoint?
     @ObservationIgnored private var selectionToken = 0
     @ObservationIgnored private var landed: TextAnchor?
@@ -49,8 +59,9 @@ final class ColumnReadingModel {
     @ObservationIgnored private var imageScale: CGFloat = 1
     @ObservationIgnored private let logger = Logger(subsystem: "com.carstensingh.margin", category: "reader")
 
-    init(paper: PaperHandle, extractor: any TextExtracting, renderer: PageImageRenderer, events: ReadingEvents, highlights: ReadingHighlights = ReadingHighlights()) {
+    init(paper: PaperHandle, extractor: any TextExtracting, renderer: PageImageRenderer, events: ReadingEvents, highlights: ReadingHighlights = ReadingHighlights(), anchors: TextAnchorService = TextAnchorService()) {
         self.highlights = highlights
+        self.anchors = anchors
         self.paper = paper
         self.extractor = extractor
         self.renderer = renderer
@@ -95,7 +106,7 @@ final class ColumnReadingModel {
     }
 
     func stepForward() {
-        highlights.onLeftLanding()
+        highlights.mediator.send(.leftLanding)
         if regionIndex + 1 < regions.count {
             regionIndex += 1
             focus = nil
@@ -109,7 +120,7 @@ final class ColumnReadingModel {
     }
 
     func stepBackward() {
-        highlights.onLeftLanding()
+        highlights.mediator.send(.leftLanding)
         if regionIndex > 0 {
             regionIndex -= 1
             focus = nil
@@ -120,17 +131,6 @@ final class ColumnReadingModel {
         } else if pageIndex > 0 {
             open(page: pageIndex - 1, landing: .last)
         }
-    }
-
-    func position(from visible: VisibleRegion) -> ReadingPosition {
-        guard visible.pageIndex == pageIndex, let pageText else {
-            return ReadingPosition(pageIndex: visible.pageIndex, anchor: nil, mode: .column)
-        }
-        let block = pageText.blocks
-            .sorted { $0.order < $1.order }
-            .first { $0.kind != .other && $0.bounds.intersects(visible.rect) }
-        let anchor = block.map { anchors.anchor(forStartOf: $0.text, pageIndex: pageIndex) }
-        return ReadingPosition(pageIndex: pageIndex, anchor: anchor, mode: .column)
     }
 
     var selectionSource: String {
@@ -249,11 +249,20 @@ final class ColumnReadingModel {
             picked = blockSelection(from: start, to: end ?? start)
         }
         guard let picked, let pageText else { return }
+        guard Self.isHighlightable(picked.rects, on: pageText) else {
+            selectedAnchor = nil
+            selectedRects = []
+            highlights.deselect(source: selectionSource)
+            return
+        }
         selectedRects = picked.rects
-        let anchor = anchors.anchor(quoting: picked.text, before: picked.before, after: picked.after, on: pageText)
-        selectedAnchor = anchor
+        selectedAnchor = anchors.anchor(quoting: picked.text, before: picked.before, after: picked.after, on: pageText)
         publishSelection()
-        events.onSelection(anchor)
+    }
+
+    static func isHighlightable(_ rects: [CGRect], on page: PageText) -> Bool {
+        let headings = page.blocks.filter { $0.kind == .heading }.map(\.bounds)
+        return !rects.allSatisfy { rect in headings.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) } }
     }
 
     private func blockSelection(from start: CGPoint, to end: CGPoint) -> PageSelection? {
@@ -277,13 +286,6 @@ final class ColumnReadingModel {
             height: union.height * imageScale
         )
         highlights.select(ReadingSelection(source: selectionSource, anchor: selectedAnchor, frame: frame, gapAbove: 8, gapBelow: 8))
-    }
-
-    func highlightRects(for anchor: TextAnchor) -> [PageRect] {
-        guard anchor.pageIndex == pageIndex, let pageText else { return [] }
-        return pageText.blocks
-            .filter { anchors.matches(anchor, text: $0.text) }
-            .map { PageRect(pageIndex: pageIndex, rect: $0.bounds) }
     }
 
     private func open(page: Int, landing: Landing) {
@@ -379,7 +381,7 @@ final class ColumnReadingModel {
     func scrolled(toTop pageY: CGFloat, moved: CGFloat, screen: CGFloat) {
         guard let region, let pageText else { return }
         if abs(moved) > screen {
-            highlights.onLeftLanding()
+            highlights.mediator.send(.leftLanding)
         }
         let blocks = TextAnchorService.readable(pageText).filter { $0.order >= region.firstOrder && $0.order <= region.lastOrder }
         guard let block = blocks.first(where: { $0.bounds.minY < pageY - 4 }) else { return }

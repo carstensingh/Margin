@@ -27,14 +27,22 @@ final class ImportSheetViewModel: Identifiable {
     var doi = ""
     private(set) var isAdding = false
     @ObservationIgnored private let services: LibraryServices
+    @ObservationIgnored private weak var coordinator: LibraryCoordinator?
     @ObservationIgnored private let initialTitle: String
     @ObservationIgnored private let initialAuthors: String
 
-    init(url: URL, origin: ImportOrigin, facts: PDFFileFacts, services: LibraryServices) {
+    init(
+        url: URL,
+        origin: ImportOrigin,
+        facts: PDFFileFacts,
+        services: LibraryServices,
+        coordinator: LibraryCoordinator? = nil
+    ) {
         self.url = url
         self.origin = origin
         self.facts = facts
         self.services = services
+        self.coordinator = coordinator
         shelves = ShelfSelectionModel(services: services)
         initialTitle = facts.title ?? url.deletingPathExtension().lastPathComponent
         initialAuthors = facts.authors.joined(separator: ", ")
@@ -48,6 +56,14 @@ final class ImportSheetViewModel: Identifiable {
 
     var hasEdits: Bool {
         title != initialTitle || authors != initialAuthors || !year.isEmpty || !doi.isEmpty
+    }
+
+    func confirm() async {
+        await coordinator?.completeImport(self)
+    }
+
+    func cancel() async {
+        await coordinator?.cancelImport()
     }
 
     func add() async throws -> PaperID {

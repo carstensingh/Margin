@@ -9,7 +9,7 @@ struct ReaderDestinationView: View {
     var body: some View {
         Group {
             if let model {
-                ReaderView(model: model)
+                ReaderView(model: model, scenes: coordinator.scenes(for: model))
             } else {
                 AppStyle.page.ignoresSafeArea()
             }

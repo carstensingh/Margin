@@ -26,6 +26,7 @@ struct ManageShelvesView: View {
                     }
                     .swipeActions(edge: .trailing) {
                         Button("Delete", role: .destructive) { model.delete(shelf) }
+                            .tint(AppStyle.error)
                     }
                 }
                 .onMove { source, destination in
@@ -59,7 +60,7 @@ struct ManageShelvesView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: model.toggleReordering) {
                     Text(model.isReordering ? "Done" : "Edit")
-                        .font(AppStyle.font(.headline))
+                        .font(AppStyle.font(model.isReordering ? .headline : .body))
                         .foregroundStyle(AppStyle.accent)
                 }
             }
@@ -85,7 +86,7 @@ struct ManageShelvesView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if showsChevron {
-                    RowChevron()
+                    RowChevron(color: AppStyle.accent)
                 }
             }
             .frame(height: AppStyle.Size.listRowHeight)

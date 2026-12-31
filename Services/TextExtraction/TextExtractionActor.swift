@@ -173,7 +173,6 @@ actor TextExtractionActor {
             ) else { return false }
             context.setFillColor(gray: 1, alpha: 1)
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-            context.translateBy(x: -box.minX, y: -box.minY)
             page.draw(with: .cropBox, to: context)
             return true
         }

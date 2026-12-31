@@ -23,7 +23,7 @@ struct ShelfRowView: View {
                     }
                     Spacer(minLength: AppStyle.Spacing.x8)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(AppStyle.font(.subheadline).weight(.semibold))
                         .foregroundStyle(AppStyle.inkPrimary)
                         .opacity(0.55)
                         .frame(width: AppStyle.Size.icon, height: AppStyle.Size.icon)

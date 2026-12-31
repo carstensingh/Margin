@@ -185,7 +185,6 @@ final class ReaderLabViewModel {
 
     private func readingEvents(for document: LabDocument) -> ReadingEvents {
         ReadingEvents(
-            onSelection: { _ in },
             onReferenceMention: { _ in },
             onPositionChange: { [weak self] position in
                 Task { @MainActor in

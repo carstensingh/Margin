@@ -2,7 +2,6 @@
 import Foundation
 
 struct ReadingEvents: Sendable {
-    var onSelection: @Sendable (TextAnchor) -> Void
     var onReferenceMention: @Sendable (ReferenceMention) -> Void
     var onPositionChange: @Sendable (ReadingPosition) -> Void
     var onModeRequest: @Sendable (ReadingPosition) -> Void = { _ in }
@@ -12,9 +11,7 @@ struct ReadingEvents: Sendable {
 protocol ReadingViewStrategy: AnyObject {
     var mode: ReadingMode { get }
     func makeView(paper: PaperHandle, position: ReadingPosition, events: ReadingEvents) -> AnyReadingView
-    func position(from visibleRegion: VisibleRegion) -> ReadingPosition
     func scroll(to position: ReadingPosition)
-    func highlightRects(for anchor: TextAnchor) -> [PageRect]
 }
 
 protocol ReadingViewStrategyFactory: Sendable {

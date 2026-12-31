@@ -23,6 +23,7 @@ struct PaperListRow: View {
             RowChevron()
         }
         .padding(.vertical, AppStyle.Spacing.x12)
+        .frame(minHeight: AppStyle.Size.paperListRow)
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(AppStyle.lineHairline)

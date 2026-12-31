@@ -35,7 +35,7 @@ struct MetadataChainTests {
     }
 
     @Test(arguments: [
-        CrossrefError.offline, .notFound, .rateLimited(retryAfter: 30), .decoding, .invalidDOI
+        CrossrefError.offline, .notFound, .rateLimited(retryAfter: 30), .decoding, .invalidDOI, .server(status: 503)
     ])
     func pdfAttributesAreUsedWhenCrossrefFails(error: CrossrefError) async throws {
         let environment = try LibraryTestEnvironment()
@@ -230,6 +230,51 @@ struct MetadataChainTests {
         #expect(paper.doi == "10.1111/gcb.1")
         #expect(paper.title == "Kelp draft")
         #expect(paper.metadataSource == .pdfAttributes)
+    }
+
+    @Test func aLookupTaskIsCancelledOnRemovalAndWhenThePaperIsStartedAgain() async {
+        let tasks = MetadataLookupTasks()
+        let id = PaperID()
+        let (events, continuation) = AsyncStream<String>.makeStream()
+        let waiting: @Sendable (String) async -> Void = { name in
+            do {
+                try await Task.sleep(for: .seconds(30))
+                continuation.yield("\(name) finished")
+            } catch {
+                continuation.yield("\(name) cancelled")
+            }
+        }
+        var seen = events.makeAsyncIterator()
+
+        await tasks.start(for: id) { await waiting("first") }
+        await tasks.cancel(id)
+        #expect(await seen.next() == "first cancelled")
+
+        await tasks.start(for: id) { await waiting("second") }
+        await tasks.start(for: id) { continuation.yield("third ran") }
+        let rest = await [seen.next(), seen.next()]
+        #expect(rest.contains("second cancelled"))
+        #expect(rest.contains("third ran"))
+    }
+
+    @Test func afterARateLimitTheImportLookupWaitsBeforeTheNextOne() async throws {
+        let lookup = RecordingMetadataLookup()
+        let (slept, continuation) = AsyncStream<Duration>.makeStream()
+        let paced = PacedMetadataLookup(lookup: lookup) { continuation.yield($0) }
+        await lookup.script(.failure(.rateLimited(retryAfter: 30)))
+        await #expect(throws: CrossrefError.rateLimited(retryAfter: 30)) {
+            try await paced.lookup(doi: "10.1000/first")
+        }
+        await lookup.script(.success(.kelp))
+
+        let found = try await paced.lookup(doi: "10.1000/second")
+
+        var waits = slept.makeAsyncIterator()
+        let waited = try #require(await waits.next())
+        #expect(waited > .seconds(29))
+        #expect(waited <= .seconds(30))
+        #expect(found == .kelp)
+        #expect(await lookup.dois == ["10.1000/first", "10.1000/second"])
     }
 
     @Test(arguments: [

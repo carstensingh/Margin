@@ -1,4 +1,4 @@
-// Section outline seam: entries for the Contents list and the handler chain that produces them.
+// Outline contract: entries of the reader's section list and the provider chain that builds them.
 import Foundation
 
 struct OutlineEntry: Sendable, Hashable, Identifiable {

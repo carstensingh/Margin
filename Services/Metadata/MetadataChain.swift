@@ -6,11 +6,8 @@ enum MetadataChain {
         AttributesDOIHandler(next: FirstPageDOIHandler(next: nil))
     }
 
-    static func sources(
-        lookup: (any MetadataLookup)?,
-        inspector: any PDFFileInspecting
-    ) -> any MetadataSourceHandler {
-        let local = PDFAttributesMetadataHandler(inspector: inspector, next: FileNameMetadataHandler())
+    static func sources(lookup: (any MetadataLookup)?) -> any MetadataSourceHandler {
+        let local = PDFAttributesMetadataHandler(next: FileNameMetadataHandler())
         guard let lookup else { return local }
         return CrossrefMetadataHandler(lookup: lookup, next: local)
     }

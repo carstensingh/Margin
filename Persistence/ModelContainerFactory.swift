@@ -15,7 +15,7 @@ enum ModelContainerFactory {
             return try ModelContainer(for: schema, configurations: [configuration])
         } catch {
             Logger(subsystem: "com.carstensingh.margin", category: "persistence")
-                .fault("Model container failed to open: \(error, privacy: .public)")
+                .fault("Model container failed to open: \(error, privacy: .private)")
             throw .containerUnavailable
         }
     }

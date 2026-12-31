@@ -48,18 +48,6 @@ struct TextCacheFileStore: Sendable {
         try FileManager.default.removeItem(at: folder)
     }
 
-    func contentHashes(for paperID: PaperID) throws -> [String] {
-        let folder = paperFolder(for: paperID)
-        guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
-        return try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
-    }
-
-    func extractorVersions(for paperID: PaperID, contentHash: String) throws -> [String] {
-        let folder = paperFolder(for: paperID).appendingPathComponent(contentHash, isDirectory: true)
-        guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
-        return try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
-    }
-
     private func removeEntries(in folder: URL, except kept: String) throws {
         guard FileManager.default.fileExists(atPath: folder.path) else { return }
         let entries = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)

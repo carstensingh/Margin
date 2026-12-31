@@ -6,7 +6,7 @@ struct GlassIcon: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 17, weight: .semibold))
+            .font(AppStyle.font(.headline))
             .foregroundStyle(AppStyle.inkPrimary)
             .frame(width: AppStyle.Size.glassButton, height: AppStyle.Size.glassButton)
             .contentShape(.circle)
@@ -29,12 +29,14 @@ struct GlassButton: View {
 }
 
 struct RowChevron: View {
+    var color = AppStyle.inkPrimary
+
     var body: some View {
         Image(systemName: "chevron.right")
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(AppStyle.inkPrimary)
+            .font(AppStyle.font(.footnote).weight(.semibold))
+            .foregroundStyle(color)
             .opacity(0.5)
-            .frame(width: 18, height: 18)
+            .frame(width: AppStyle.Size.smallIcon, height: AppStyle.Size.smallIcon)
             .accessibilityHidden(true)
     }
 }

@@ -6,7 +6,7 @@ import OSLog
 
 @MainActor
 @Observable
-final class ReaderViewModel {
+final class ReaderViewModel: ReadingColleague {
     private(set) var readingView: AnyReadingView?
     private(set) var viewToken = 0
     private(set) var mode = ReadingMode.reflowed
@@ -29,7 +29,6 @@ final class ReaderViewModel {
     var showsControls = false
     var showsHighlights = false
     var note: HighlightNoteViewModel?
-    private(set) var highlightsList: HighlightsViewModel?
     let appearance: ReadingAppearance
     let highlighting: ReadingHighlights
 
@@ -47,11 +46,11 @@ final class ReaderViewModel {
     @ObservationIgnored private let colors: any HighlightColorRemembering
     @ObservationIgnored private let startAnchor: TextAnchor?
     @ObservationIgnored private let references: ReferenceResolver?
-    @ObservationIgnored private let outline: OutlineCoordinator?
+    @ObservationIgnored private let hasOutline: @MainActor (PaperHandle) async -> Bool
     @ObservationIgnored private let copy: @MainActor (String) -> Void
     @ObservationIgnored private let close: @MainActor () -> Void
     @ObservationIgnored private var strategy: (any ReadingViewStrategy)?
-    @ObservationIgnored private var paper: PaperHandle?
+    @ObservationIgnored private(set) var paper: PaperHandle?
     @ObservationIgnored private var opened = false
     @ObservationIgnored private var atBookmark = false
     @ObservationIgnored private let logger = Logger(subsystem: "com.carstensingh.margin", category: "reader")
@@ -69,11 +68,11 @@ final class ReaderViewModel {
         appearance: ReadingAppearance,
         highlights: any HighlightRepository,
         highlightSections: any HighlightSectionFinding,
-        colors: any HighlightColorRemembering = DefaultsHighlightColorMemory(),
+        colors: any HighlightColorRemembering,
         highlighting: ReadingHighlights = ReadingHighlights(),
         startAnchor: TextAnchor? = nil,
         references: ReferenceResolver? = nil,
-        outline: OutlineCoordinator? = nil,
+        hasOutline: @escaping @MainActor (PaperHandle) async -> Bool = { _ in false },
         copy: @escaping @MainActor (String) -> Void = { _ in },
         close: @escaping @MainActor () -> Void
     ) {
@@ -83,7 +82,7 @@ final class ReaderViewModel {
         self.highlighting = highlighting
         self.startAnchor = startAnchor
         self.references = references
-        self.outline = outline
+        self.hasOutline = hasOutline
         self.copy = copy
         self.paperID = paperID
         self.papers = papers
@@ -98,14 +97,14 @@ final class ReaderViewModel {
         appearance.face = preferences.readingFont.face
         self.appearance = appearance
         self.close = close
-        highlighting.onTap = { [weak self] id in
-            self?.openNote(id)
-        }
-        highlighting.onLeftLanding = { [weak self] in
-            self?.leftLanding()
-        }
-        highlighting.onCrop = { [weak self] crop in
-            self?.cropTapped(crop)
+        highlighting.mediator.register(self)
+    }
+
+    func receive(_ message: ReadingMessage) {
+        switch message {
+        case .markTapped(let id): openNote(id)
+        case .cropTapped(let crop): cropTapped(crop)
+        case .leftLanding: leftLanding()
         }
     }
 
@@ -161,9 +160,7 @@ final class ReaderViewModel {
             await markOpened()
             await refreshSection()
             async let figures: Void = listFigures(in: handle)
-            if let outline {
-                outlineEnabled = !(await outline.entries(for: handle)).isEmpty
-            }
+            outlineEnabled = await hasOutline(handle)
             await figures
         } catch {
             logger.error("Reader could not open paper: \(error)")
@@ -193,6 +190,11 @@ final class ReaderViewModel {
 
     func mentionTapped(_ mention: ReferenceMention) async {
         guard let references, let paper else { return }
+        if var listed = figureEntries.first(where: { $0.label == mention.label })?.popup {
+            listed.id = UUID()
+            popup = listed
+            return
+        }
         popup = await references.popup(for: mention, in: DocumentHandle(paperID: paper.id, fileURL: paper.fileURL))
     }
 
@@ -242,13 +244,6 @@ final class ReaderViewModel {
 
     var readingFace: ReadingFace {
         appearance.face
-    }
-
-    func outlineSheet() -> OutlineSheet? {
-        guard let outline, let paper else { return nil }
-        return outline.makeSheet(paper: paper, currentAnchor: position.anchor) { [weak self] anchor in
-            self?.jump(toSection: anchor)
-        }
     }
 
     func jump(toSection anchor: TextAnchor) {
@@ -307,8 +302,11 @@ final class ReaderViewModel {
 
     func returnToBookmark() {
         guard let bookmark else { return }
-        returnStack.clear()
-        move(to: BookmarkPlacement.position(of: bookmark, mode: mode))
+        let target = BookmarkPlacement.position(of: bookmark, mode: mode)
+        if returnStack.saved.last == target {
+            _ = returnStack.restore()
+        }
+        move(to: target)
     }
 
     func detour(to target: ReadingPosition) {
@@ -421,20 +419,12 @@ final class ReaderViewModel {
 
     func showHighlights() {
         highlighting.clearSelection()
-        highlightsList = HighlightsViewModel(
-            paperID: paperID,
-            papers: papers,
-            highlights: highlights,
-            open: { [weak self] highlight in
-                self?.showsHighlights = false
-                self?.jump(to: highlight)
-            },
-            close: { [weak self] in
-                self?.showsHighlights = false
-            },
-            copy: copy
-        )
         showsHighlights = true
+    }
+
+    func openHighlight(_ highlight: HighlightSnapshot) {
+        showsHighlights = false
+        jump(to: highlight)
     }
 
     func jump(to highlight: HighlightSnapshot) {
@@ -472,7 +462,6 @@ final class ReaderViewModel {
 
     private var events: ReadingEvents {
         ReadingEvents(
-            onSelection: { _ in },
             onReferenceMention: { [weak self] mention in
                 Task { @MainActor in await self?.mentionTapped(mention) }
             },

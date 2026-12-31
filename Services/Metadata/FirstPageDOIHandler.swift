@@ -2,14 +2,10 @@
 import Foundation
 import PDFKit
 
-struct FirstPageDOIHandler: DOIFinderHandler {
+struct FirstPageDOIHandler: PDFDOIHandler {
     let next: (any DOIFinderHandler)?
 
-    func findDOI(in document: DocumentHandle) async -> String? {
-        if let text = PDFDocument(url: document.fileURL)?.page(at: 0)?.string,
-           let doi = DOIPattern.firstDOI(in: text) {
-            return doi
-        }
-        return await next?.findDOI(in: document)
+    func doi(in pdf: PDFDocument) -> String? {
+        pdf.page(at: 0)?.string.flatMap { DOIPattern.firstDOI(in: $0) }
     }
 }

@@ -7,5 +7,4 @@ protocol TextExtracting: Sendable {
 
 protocol TextExtractionHandler: TextExtracting {
     var next: (any TextExtractionHandler)? { get }
-    func canHandle(page: Int, of document: DocumentHandle) async -> Bool
 }

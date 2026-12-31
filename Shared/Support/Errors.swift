@@ -31,6 +31,7 @@ enum CrossrefError: Error, Sendable, Equatable {
     case rateLimited(retryAfter: TimeInterval?)
     case invalidDOI
     case decoding
+    case server(status: Int)
 }
 
 struct UserMessage: Sendable, Equatable {

@@ -3,7 +3,6 @@ import SwiftUI
 
 struct ImportSheetView: View {
     @Bindable var model: ImportSheetViewModel
-    let coordinator: LibraryCoordinator
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,7 +11,7 @@ struct ImportSheetView: View {
                 VStack(alignment: .leading, spacing: AppStyle.Spacing.x20) {
                     sourceRow
                     details
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: AppStyle.Spacing.x10) {
                         heading("Shelves")
                         ShelfChipGroup(model: model.shelves)
                     }
@@ -27,18 +26,18 @@ struct ImportSheetView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .marginSheet()
+        .marginSheet(height: 685)
         .interactiveDismissDisabled(model.isAdding)
     }
 
     private var sourceRow: some View {
         HStack(spacing: AppStyle.Spacing.x12) {
             Image(systemName: "doc")
-                .font(.system(size: 18, weight: .regular))
+                .font(.system(size: AppStyle.Size.smallIcon, weight: .regular))
                 .foregroundStyle(AppStyle.inkPrimary)
                 .frame(width: AppStyle.Size.icon, height: AppStyle.Size.icon)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(model.facts.fileName)
                     .font(AppStyle.font(.headline))
                     .foregroundStyle(AppStyle.inkPrimary)
@@ -51,7 +50,8 @@ struct ImportSheetView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(AppStyle.Spacing.x12)
+        .padding(.horizontal, AppStyle.Spacing.x12)
+        .frame(height: 68)
         .background(AppStyle.page, in: RoundedRectangle(cornerRadius: AppStyle.Radius.card))
         .overlay {
             RoundedRectangle(cornerRadius: AppStyle.Radius.card)
@@ -77,7 +77,7 @@ struct ImportSheetView: View {
                         .autocorrectionDisabled()
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, AppStyle.Spacing.x14)
             .background(AppStyle.page, in: RoundedRectangle(cornerRadius: AppStyle.Radius.card))
             .overlay {
                 RoundedRectangle(cornerRadius: AppStyle.Radius.card)
@@ -103,21 +103,24 @@ struct ImportSheetView: View {
             Text(label)
                 .font(AppStyle.font(.caption))
                 .foregroundStyle(AppStyle.inkTertiary)
+                .frame(height: AppStyle.TextStyle.caption.lineHeight)
             TextField("", text: text, prompt: Text("Add").foregroundStyle(AppStyle.accent), axis: axis)
                 .font(AppStyle.font(.body))
                 .foregroundStyle(AppStyle.inkPrimary)
+                .lineSpacing(AppStyle.lineSpacing(.body))
                 .lineLimit(axis == .vertical ? 1...4 : 1...1)
+                .frame(minHeight: AppStyle.TextStyle.body.lineHeight)
                 .accessibilityLabel(label)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 10)
+        .padding(.vertical, AppStyle.Spacing.x10)
     }
 
     private func add() {
-        Task { await coordinator.completeImport(model) }
+        Task { await model.confirm() }
     }
 
     private func cancel() {
-        Task { await coordinator.cancelImport() }
+        Task { await model.cancel() }
     }
 }

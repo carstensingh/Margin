@@ -12,6 +12,7 @@ struct LibraryServices: Sendable {
     let settings: AppSettings
     let shelfPreferences: ShelfPreferences
     let textCache: TextCacheFileStore
+    let lookups: MetadataLookupTasks
 
     func observeChanges(_ reload: @escaping @MainActor @Sendable () async -> Void) async {
         let paperChanges = repositories.papers.changes
@@ -29,6 +30,6 @@ struct LibraryServices: Sendable {
 
     func record(_ error: any Error, _ context: String) {
         Logger(subsystem: "com.carstensingh.margin", category: "library")
-            .error("\(context, privacy: .public): \(String(describing: error), privacy: .public)")
+            .error("\(context, privacy: .public): \(String(describing: error), privacy: .private)")
     }
 }

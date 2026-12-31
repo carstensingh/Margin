@@ -14,10 +14,6 @@ struct RecordingExtractionHandler: TextExtractionHandler {
     let log = ExtractionPageLog()
     let next: (any TextExtractionHandler)? = nil
 
-    func canHandle(page: Int, of document: DocumentHandle) async -> Bool {
-        true
-    }
-
     func extract(page: Int, of document: DocumentHandle) async throws -> PageText {
         await log.record(page)
         return PageText(pageIndex: page, blocks: [], source: .vision)

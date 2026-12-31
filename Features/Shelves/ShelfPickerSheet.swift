@@ -45,6 +45,6 @@ struct ShelfPickerSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .marginSheet(height: 260)
+        .marginSheet(height: 229)
     }
 }

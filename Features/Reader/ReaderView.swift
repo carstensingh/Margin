@@ -3,6 +3,9 @@ import SwiftUI
 
 struct ReaderView: View {
     @Bindable var model: ReaderViewModel
+    let scenes: ReaderScenes
+
+    @State private var bottomInset: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -12,6 +15,7 @@ struct ReaderView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
         .onAppear { Task { await model.reloadHighlights() } }
         .onChange(of: model.showsHighlights) { _, shown in
             if !shown { Task { await model.reloadHighlights() } }
@@ -22,10 +26,12 @@ struct ReaderView: View {
         .overlay { popup }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $model.showsControls) {
-            ReaderControlsSheet(model: model)
+            ReaderControlsSheet(model: model, bottomInset: bottomInset)
         }
         .sheet(isPresented: $model.showsOutline) {
-            model.outlineSheet()
+            if let paper = model.paper {
+                scenes.outline(paper, model.position.anchor) { model.jump(toSection: $0) }
+            }
         }
         .sheet(isPresented: $model.showsFigures) {
             FiguresSheet(entries: model.figureEntries, thumbnail: { await model.thumbnail(of: $0) }) { model.openFigure($0) }
@@ -34,8 +40,8 @@ struct ReaderView: View {
             HighlightNoteSheet(model: note)
         }
         .navigationDestination(isPresented: $model.showsHighlights) {
-            if let list = model.highlightsList {
-                HighlightsListView(model: list)
+            if let paper = model.paper {
+                scenes.highlights(paper.id)
             }
         }
         .alert(model.failure?.title ?? "", isPresented: failureShown) {

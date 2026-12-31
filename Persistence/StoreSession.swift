@@ -79,7 +79,7 @@ struct StoreSession {
         do {
             try context.save()
         } catch {
-            logger.error("Saving the store failed: \(error, privacy: .public)")
+            logger.error("Saving the store failed: \(error, privacy: .private)")
             throw .saveFailed
         }
     }
@@ -88,7 +88,7 @@ struct StoreSession {
         do {
             return try context.fetch(descriptor)
         } catch {
-            logger.error("Fetching from the store failed: \(error, privacy: .public)")
+            logger.error("Fetching from the store failed: \(error, privacy: .private)")
             throw .containerUnavailable
         }
     }

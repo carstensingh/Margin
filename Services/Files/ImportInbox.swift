@@ -26,7 +26,7 @@ struct ImportInbox: Sendable {
             try FileManager.default.removeItem(at: url)
         } catch {
             Logger(subsystem: "com.carstensingh.margin", category: "import")
-                .error("Inbox copy not removed: \(error.localizedDescription, privacy: .public)")
+                .error("Inbox copy not removed: \(error.localizedDescription, privacy: .private)")
         }
     }
 }

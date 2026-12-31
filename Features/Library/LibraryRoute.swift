@@ -1,20 +1,7 @@
-// Routes of the library flow and the routing seam the app coordinator provides to it.
+// Row titles of the Settings choice screens in the library flow.
 import Foundation
 
-enum ShelfScope: Hashable, Sendable {
-    case shelf(ShelfID)
-    case unshelved
-}
-
-enum SettingsChoiceKind: Hashable, Sendable {
-    case appearance
-    case readingFont
-    case textSize
-    case defaultView
-    case openPapersAt
-    case scannedPDFs
-    case importShelf
-
+extension SettingsChoiceKind {
     var title: String {
         switch self {
         case .appearance: "Appearance"
@@ -25,26 +12,5 @@ enum SettingsChoiceKind: Hashable, Sendable {
         case .scannedPDFs: "Scanned PDFs"
         case .importShelf: "Shelf for new imports"
         }
-    }
-}
-
-enum LibraryRoute: Hashable, Sendable {
-    case shelf(ShelfScope)
-    case paperInfo(PaperID)
-    case settings
-    case settingsChoice(SettingsChoiceKind)
-    case privacy
-    case manageShelves(reordering: Bool)
-}
-
-@MainActor
-protocol LibraryNavigating: LibraryRouting {
-    func push(_ route: LibraryRoute)
-    func pop()
-}
-
-extension AppCoordinator: LibraryNavigating {
-    func push(_ route: LibraryRoute) {
-        path.append(route)
     }
 }

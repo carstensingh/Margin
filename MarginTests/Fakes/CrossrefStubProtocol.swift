@@ -65,6 +65,14 @@ final class CrossrefRateLimitedStub: CrossrefStubProtocol {
     override class var reply: CrossrefStubReply { .http(status: 429, headers: ["Retry-After": "120"], body: "") }
 }
 
+final class CrossrefServerErrorStub: CrossrefStubProtocol {
+    override class var reply: CrossrefStubReply { .http(status: 503, headers: [:], body: "") }
+}
+
+final class CrossrefForbiddenStub: CrossrefStubProtocol {
+    override class var reply: CrossrefStubReply { .http(status: 403, headers: [:], body: "") }
+}
+
 final class CrossrefBadJSONStub: CrossrefStubProtocol {
     override class var reply: CrossrefStubReply { .http(status: 200, headers: [:], body: "<html>busy</html>") }
 }

@@ -1,6 +1,8 @@
-// Reads what a PDF file itself provides: size, page count, scanned flag, title and authors.
+// Reads what an opened PDF provides: size, page count, scanned flag, title and authors.
 import Foundation
+import OSLog
 import PDFKit
+import UniformTypeIdentifiers
 
 struct PDFFileFacts: Sendable, Equatable {
     var fileName: String
@@ -12,18 +14,30 @@ struct PDFFileFacts: Sendable, Equatable {
 }
 
 protocol PDFFileInspecting: Sendable {
-    func facts(at url: URL) throws(ImportError) -> PDFFileFacts
+    func facts(of document: PDFDocument, at url: URL) throws(ImportError) -> PDFFileFacts
+}
+
+extension PDFFileInspecting {
+    func facts(at url: URL) throws(ImportError) -> PDFFileFacts {
+        guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .pdf) ?? false else {
+            throw ImportError.unsupported(url.pathExtension)
+        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let document = PDFDocument(url: url) else {
+            throw ImportError.unreadable
+        }
+        return try facts(of: document, at: url)
+    }
 }
 
 struct PDFFileInspector: PDFFileInspecting {
     private let sampledPages = 3
 
-    func facts(at url: URL) throws(ImportError) -> PDFFileFacts {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer {
-            if scoped { url.stopAccessingSecurityScopedResource() }
-        }
-        guard let document = PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else {
+    func facts(of document: PDFDocument, at url: URL) throws(ImportError) -> PDFFileFacts {
+        guard !document.isLocked, document.pageCount > 0 else {
             throw ImportError.unreadable
         }
         let attributes = document.documentAttributes ?? [:]
@@ -38,8 +52,13 @@ struct PDFFileInspector: PDFFileInspecting {
     }
 
     private func byteCount(of url: URL) -> Int64 {
-        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
-        return Int64(values?.fileSize ?? 0)
+        do {
+            return Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+        } catch {
+            Logger(subsystem: "com.carstensingh.margin", category: "files")
+                .error("File size not read: \(String(describing: error), privacy: .private)")
+            return 0
+        }
     }
 
     private func isScanned(_ document: PDFDocument) -> Bool {

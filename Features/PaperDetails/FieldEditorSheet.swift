@@ -17,7 +17,7 @@ struct FieldEditorSheet: View {
                 .foregroundStyle(AppStyle.inkPrimary)
                 .focused($isFocused)
                 .padding(.vertical, AppStyle.Spacing.x12)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, AppStyle.Spacing.x14)
                 .background(AppStyle.elevated, in: RoundedRectangle(cornerRadius: AppStyle.Radius.card))
                 .overlay {
                     RoundedRectangle(cornerRadius: AppStyle.Radius.card)
@@ -27,7 +27,7 @@ struct FieldEditorSheet: View {
                 .padding(.horizontal, AppStyle.Spacing.contentGutter)
             Spacer(minLength: 0)
         }
-        .marginSheet(height: 238)
+        .marginSheet(height: 221)
         .onAppear {
             isFocused = true
         }

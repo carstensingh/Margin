@@ -71,6 +71,7 @@ actor InMemoryLibrary {
                 paper.year = year
             }
             paper.metadataSource = metadata.source
+            affectedShelves = paper.shelfIDs
         case .details(let details):
             let changesOnlyDOI = details.title == paper.title && details.authors == paper.authors
                 && details.journal == paper.journal && details.year == paper.year
@@ -82,6 +83,7 @@ actor InMemoryLibrary {
             if !changesOnlyDOI {
                 paper.metadataSource = .edited
             }
+            affectedShelves = paper.shelfIDs
         case .lastOpened(let date):
             paper.lastOpened = date
         case .preferredReadingMode(let mode):

@@ -20,6 +20,7 @@ struct LibraryTestEnvironment {
         inbox = ImportInbox(directory: try SamplePDF.folder())
         textCache = TextCacheFileStore(root: try SamplePDF.folder())
         let inspector = PDFFileInspector()
+        let lookups = MetadataLookupTasks()
         services = LibraryServices(
             repositories: repositories,
             importer: FileImportService.live(
@@ -27,15 +28,17 @@ struct LibraryTestEnvironment {
                 fileStore: fileStore,
                 inspector: inspector,
                 inbox: inbox,
-                lookup: lookup
+                lookup: lookup,
+                lookups: lookups
             ),
-            metadata: MetadataChain.sources(lookup: lookup, inspector: inspector),
+            metadata: MetadataChain.sources(lookup: lookup),
             inspector: inspector,
             fileStore: fileStore,
             inbox: inbox,
             settings: AppSettings(suiteName: suite),
             shelfPreferences: ShelfPreferences(suiteName: suite),
-            textCache: textCache
+            textCache: textCache,
+            lookups: lookups
         )
         coordinator = LibraryCoordinator(services: services, router: router)
     }

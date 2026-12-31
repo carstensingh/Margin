@@ -9,18 +9,18 @@ struct ShelfChipLabel: View {
         HStack(spacing: 6) {
             if isOn {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(AppStyle.font(.caption).weight(.bold))
                     .foregroundStyle(AppStyle.inkPrimary)
-                    .frame(width: 18, height: 18)
+                    .frame(width: AppStyle.Size.smallIcon, height: AppStyle.Size.smallIcon)
                     .accessibilityHidden(true)
             }
             Text(title)
-                .font(.system(size: AppStyle.TextStyle.subheadline.size, weight: isOn ? .semibold : .regular))
+                .font(AppStyle.font(.subheadline).weight(isOn ? .semibold : .regular))
                 .foregroundStyle(isOn ? AppStyle.accent : AppStyle.inkPrimary)
                 .lineLimit(1)
         }
-        .padding(.leading, isOn ? 12 : 14)
-        .padding(.trailing, 14)
+        .padding(.leading, isOn ? AppStyle.Spacing.x12 : AppStyle.Spacing.x14)
+        .padding(.trailing, AppStyle.Spacing.x14)
         .frame(height: AppStyle.Size.touchTarget)
         .background(isOn ? AppStyle.accentSoft : AppStyle.elevated, in: RoundedRectangle(cornerRadius: AppStyle.Radius.chip))
         .overlay {
@@ -52,16 +52,16 @@ struct NewShelfChip: View {
         Button(action: action) {
             HStack(spacing: AppStyle.Spacing.x4) {
                 Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 18, height: 18)
+                    .font(AppStyle.font(.footnote).weight(.semibold))
+                    .frame(width: AppStyle.Size.smallIcon, height: AppStyle.Size.smallIcon)
                     .accessibilityHidden(true)
                 Text("New shelf")
                     .font(AppStyle.font(.subheadline))
                     .lineLimit(1)
             }
             .foregroundStyle(AppStyle.inkPrimary)
-            .padding(.leading, 10)
-            .padding(.trailing, 14)
+            .padding(.leading, AppStyle.Spacing.x10)
+            .padding(.trailing, AppStyle.Spacing.x14)
             .frame(height: AppStyle.Size.touchTarget)
             .overlay {
                 RoundedRectangle(cornerRadius: AppStyle.Radius.chip)

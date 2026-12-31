@@ -11,7 +11,7 @@ struct CrossrefMetadataHandler: MetadataSourceHandler {
         self.next = next
     }
 
-    func fill(_ draft: PaperDraft, document: DocumentHandle, doi: String?) async -> PaperDraft {
+    func fill(_ draft: PaperDraft, document: OpenedDocument, doi: String?) async -> PaperDraft {
         guard let doi, let found = await metadata(for: doi), let title = found.title, !title.isEmpty else {
             return await next?.fill(draft, document: document, doi: doi) ?? draft
         }
@@ -32,7 +32,7 @@ struct CrossrefMetadataHandler: MetadataSourceHandler {
             return try await lookup.lookup(doi: doi)
         } catch {
             Logger(subsystem: "com.carstensingh.margin", category: "metadata")
-                .info("Crossref lookup fell through: \(String(describing: error), privacy: .public)")
+                .info("Crossref lookup fell through: \(String(describing: error), privacy: .private)")
             return nil
         }
     }

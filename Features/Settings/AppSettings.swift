@@ -15,12 +15,7 @@ enum AppearanceChoice: String, CaseIterable, Sendable {
     }
 }
 
-enum ReadingFontChoice: String, CaseIterable, Sendable {
-    case charter
-    case newYork
-    case georgia
-    case iowanOldStyle
-
+extension ReadingFontChoice {
     var title: String {
         switch self {
         case .charter: "Charter"
@@ -31,13 +26,7 @@ enum ReadingFontChoice: String, CaseIterable, Sendable {
     }
 }
 
-enum TextSizeChoice: String, CaseIterable, Sendable {
-    case dynamicType
-    case points16
-    case points18
-    case points20
-    case points22
-
+extension TextSizeChoice {
     var title: String {
         switch self {
         case .dynamicType: "Follows Dynamic Type"
@@ -47,22 +36,9 @@ enum TextSizeChoice: String, CaseIterable, Sendable {
         case .points22: "22 pt"
         }
     }
-
-    var points: Int? {
-        switch self {
-        case .dynamicType: nil
-        case .points16: 16
-        case .points18: 18
-        case .points20: 20
-        case .points22: 22
-        }
-    }
 }
 
-enum OpenPositionChoice: String, CaseIterable, Sendable {
-    case lastPosition
-    case bookmark
-
+extension OpenPositionChoice {
     var title: String {
         switch self {
         case .lastPosition: "Last position"
@@ -71,11 +47,7 @@ enum OpenPositionChoice: String, CaseIterable, Sendable {
     }
 }
 
-enum ScannedPDFChoice: String, CaseIterable, Sendable {
-    case recognizeOnImport
-    case askEachTime
-    case never
-
+extension ScannedPDFChoice {
     var title: String {
         switch self {
         case .recognizeOnImport: "Recognize text on import"
@@ -98,14 +70,6 @@ extension ReadingMode {
         case .column: "Column"
         }
     }
-}
-
-protocol ReadingPreferences: Sendable {
-    var readingFont: ReadingFontChoice { get }
-    var textSize: TextSizeChoice { get }
-    var defaultView: ReadingMode { get }
-    var openPapersAt: OpenPositionChoice { get }
-    var scannedPDFs: ScannedPDFChoice { get }
 }
 
 struct AppSettings: ReadingPreferences {

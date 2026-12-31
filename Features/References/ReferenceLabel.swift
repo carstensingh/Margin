@@ -23,7 +23,7 @@ enum ReferenceLabel {
     }
 
     static func equationNumber(in text: String) -> String? {
-        guard let match = text.firstMatch(of: #/\((?<number>\d+(\.\d+)*[a-z]?)\)\s*$/#) else { return nil }
-        return String(match.output.number)
+        let pattern = #/(?:^|\s)\((?<number>\d+(\.\d+)*[a-z]?)\)(?=\s|$)/#
+        return text.matches(of: pattern).last.map { String($0.output.number) }
     }
 }

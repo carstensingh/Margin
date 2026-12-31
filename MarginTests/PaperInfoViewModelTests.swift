@@ -110,12 +110,9 @@ struct PaperInfoViewModelTests {
         ) { copied.append($0) }
         await model.reload()
 
-        let copying = Task { await model.copyDOI() }
-        for _ in 0..<100 where !model.isDOICopied {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        let reset = model.copyDOI()
         #expect(model.isDOICopied)
-        await copying.value
+        await reset?.value
 
         #expect(!model.isDOICopied)
         #expect(copied == ["10.1000/example"])
@@ -188,7 +185,8 @@ struct PaperInfoViewModelTests {
         #expect(PaperFormatting.fileLine(facts) == "PDF · 2.1 MB · 14 pages")
         #expect(PaperFormatting.sourceLine(origin: "Shared", facts: facts) == "Shared · 2.1 MB · 14 pages")
         let added = DateComponents(calendar: .current, year: 2026, month: 12, day: 12, hour: 12).date
-        #expect(added.map(PaperFormatting.added) == "12 Dec 2026")
+        #expect(added.map { PaperFormatting.added($0, locale: Locale(identifier: "en_GB")) } == "12 Dec 2026")
+        #expect(added.map { PaperFormatting.added($0, locale: Locale(identifier: "en_US")) } == "Dec 12, 2026")
         #expect(MetadataSource.crossref.badgeTitle == "Crossref")
         #expect(MetadataSource.pdfAttributes.badgeTitle == "From PDF")
         #expect(MetadataSource.edited.badgeTitle == "Edited")

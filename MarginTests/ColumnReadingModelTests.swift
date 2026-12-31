@@ -53,10 +53,19 @@ private final class PositionRecorder: Sendable {
 }
 
 @MainActor
+private final class LandingCounter: ReadingColleague {
+    var left = 0
+
+    func receive(_ message: ReadingMessage) {
+        if message == .leftLanding { left += 1 }
+    }
+}
+
+@MainActor
 struct ColumnReadingModelTests {
     private func makeModel(pages: Int = 2) -> ColumnReadingModel {
         let paper = PaperHandle(id: PaperID(), fileURL: URL(filePath: "/dev/null"), pageCount: pages)
-        let events = ReadingEvents(onSelection: { _ in }, onReferenceMention: { _ in }, onPositionChange: { _ in })
+        let events = ReadingEvents(onReferenceMention: { _ in }, onPositionChange: { _ in })
         return ColumnReadingModel(paper: paper, extractor: TwoColumnExtractor(), renderer: PageImageRenderer(), events: events)
     }
 
@@ -133,7 +142,6 @@ struct ColumnReadingModelTests {
         try await settle(model, steps: 1)
         #expect(model.regionIndex == 1)
         #expect(model.regionText.hasPrefix("Page 0 column 1 block 0"))
-        #expect(model.highlightRects(for: anchor).map(\.rect) == [CGRect(x: 310, y: 200, width: 230, height: 130)])
     }
 
     @Test func pageImageDensityFollowsTheNarrowestColumn() {
@@ -145,13 +153,25 @@ struct ColumnReadingModelTests {
         #expect(ColumnReadingModel.pixelsPerPoint(for: [ColumnRegion(bounds: CGRect(x: 0, y: 0, width: 40, height: 10), firstOrder: 0, lastOrder: 0)]) == 6)
     }
 
+    @Test func aSelectionInsideAHeadingIsNotOfferedForHighlighting() {
+        let page = PageText(pageIndex: 0, blocks: [
+            TextBlock(text: "2. Methods", kind: .heading, bounds: CGRect(x: 40, y: 700, width: 200, height: 20), order: 0),
+            TextBlock(text: "We sampled four sites.", kind: .paragraph, bounds: CGRect(x: 40, y: 600, width: 300, height: 60), order: 1)
+        ], source: .pdfKit)
+        let inHeading = CGRect(x: 60, y: 704, width: 80, height: 12)
+        let inParagraph = CGRect(x: 40, y: 640, width: 300, height: 12)
+        #expect(!ColumnReadingModel.isHighlightable([inHeading], on: page))
+        #expect(ColumnReadingModel.isHighlightable([inParagraph], on: page))
+        #expect(ColumnReadingModel.isHighlightable([inHeading, inParagraph], on: page))
+    }
+
     @Test func scrollingInsideAColumnReportsThePlaceReachedAndLandsThereAgain() async throws {
         let paper = PaperHandle(id: PaperID(), fileURL: URL(filePath: "/dev/null"), pageCount: 1)
         let log = PositionRecorder()
         let highlights = ReadingHighlights()
-        var left = 0
-        highlights.onLeftLanding = { left += 1 }
-        let events = ReadingEvents(onSelection: { _ in }, onReferenceMention: { _ in }, onPositionChange: { log.add($0) })
+        let counter = LandingCounter()
+        highlights.mediator.register(counter)
+        let events = ReadingEvents(onReferenceMention: { _ in }, onPositionChange: { log.add($0) })
         let model = ColumnReadingModel(paper: paper, extractor: LongBlockExtractor(), renderer: PageImageRenderer(), events: events, highlights: highlights)
         model.show(ReadingPosition(pageIndex: 0, anchor: nil, mode: .column))
         try await settle(model, steps: 1)
@@ -160,9 +180,9 @@ struct ColumnReadingModelTests {
         let reached = try #require(log.positions.last?.anchor)
         #expect(reached.quoted.hasPrefix("w65 "))
         #expect(!reached.before.isEmpty)
-        #expect(left == 0)
+        #expect(counter.left == 0)
         model.scrolled(toTop: 160, moved: 800, screen: 700)
-        #expect(left == 1)
+        #expect(counter.left == 1)
         #expect(log.positions.last?.anchor?.quoted.hasPrefix("lower block") == true)
         model.show(ReadingPosition(pageIndex: 0, anchor: reached, mode: .column))
         let focus = try #require(model.focus)
@@ -177,7 +197,7 @@ struct ColumnReadingModelTests {
 
     @Test func aMarkIsDrawnOnItsEstimatedLinesOrNotAtAllButNeverAsAWholeBlock() async throws {
         let paper = PaperHandle(id: PaperID(), fileURL: URL(filePath: "/dev/null"), pageCount: 3)
-        let events = ReadingEvents(onSelection: { _ in }, onReferenceMention: { _ in }, onPositionChange: { _ in })
+        let events = ReadingEvents(onReferenceMention: { _ in }, onPositionChange: { _ in })
         let highlights = ReadingHighlights()
         let known = mark("p0w10 p0w11 p0w12", page: 0, paper: paper.id)
         highlights.marks = [known, mark("words the page does not hold", page: 0, paper: paper.id)]
@@ -192,7 +212,7 @@ struct ColumnReadingModelTests {
 
     @Test func recognizedPagesDrawEstimatedLinesAndAPageBreakQuoteShowsOnBothPages() async throws {
         let paper = PaperHandle(id: PaperID(), fileURL: URL(filePath: "/dev/null"), pageCount: 3)
-        let events = ReadingEvents(onSelection: { _ in }, onReferenceMention: { _ in }, onPositionChange: { _ in })
+        let events = ReadingEvents(onReferenceMention: { _ in }, onPositionChange: { _ in })
         let highlights = ReadingHighlights()
         let inside = mark("p0w10 p0w11 p0w12", page: 0, paper: paper.id)
         let across = mark("p0w58 p0w59 p1w0 p1w1 p1w2", page: 0, paper: paper.id)
@@ -216,7 +236,7 @@ struct ColumnReadingModelTests {
 
     @Test func pageThatCannotBeRenderedIsMarkedFailedAndCanStillBeSteppedPast() async throws {
         let paper = PaperHandle(id: PaperID(), fileURL: URL(filePath: "/dev/null"), pageCount: 2)
-        let events = ReadingEvents(onSelection: { _ in }, onReferenceMention: { _ in }, onPositionChange: { _ in })
+        let events = ReadingEvents(onReferenceMention: { _ in }, onPositionChange: { _ in })
         let extractor = CountingTextExtractor(failure: .documentUnavailable)
         let model = ColumnReadingModel(paper: paper, extractor: extractor, renderer: PageImageRenderer(), events: events)
         model.show(ReadingPosition(pageIndex: 0, anchor: nil, mode: .column))

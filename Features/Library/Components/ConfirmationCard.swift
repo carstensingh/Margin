@@ -22,7 +22,7 @@ struct ConfirmationCard: View {
                         .foregroundStyle(AppStyle.inkSecondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 50)
+                        .frame(height: AppStyle.Size.buttonHeight)
                         .accessibilityAddTraits(.isHeader)
                     Button(action: confirm) {
                         Text(actionTitle)
@@ -34,14 +34,14 @@ struct ConfirmationCard: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .background(AppStyle.elevated, in: .rect(cornerRadius: 28))
+                .background(AppStyle.elevated, in: .rect(cornerRadius: AppStyle.Radius.confirmationCard))
                 Button(action: cancel) {
                     Text("Cancel")
                         .font(AppStyle.font(.headline))
                         .foregroundStyle(AppStyle.accent)
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
-                        .background(AppStyle.elevated, in: .rect(cornerRadius: 28))
+                        .background(AppStyle.elevated, in: .rect(cornerRadius: AppStyle.Radius.confirmationCard))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)

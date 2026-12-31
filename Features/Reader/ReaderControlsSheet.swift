@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ReaderControlsSheet: View {
     let model: ReaderViewModel
+    var bottomInset: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,9 +19,10 @@ struct ReaderControlsSheet: View {
         }
         .padding(.top, 20)
         .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(333)])
+        .ignoresSafeArea(edges: .bottom)
+        .presentationDetents([.height(ReadingStyle.controlsSheetHeight - bottomInset)])
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(32)
+        .presentationCornerRadius(AppStyle.Radius.sheetTop)
         .presentationBackground(ReadingStyle.elevated)
     }
 
@@ -89,7 +91,7 @@ struct ReaderControlsSheet: View {
                 model.shrinkText()
             } label: {
                 Text("A")
-                    .font(.custom("Charter-Roman", size: 15, relativeTo: .subheadline))
+                    .font(.custom(AppStyle.readingFontRegular, size: 15, relativeTo: .subheadline))
                     .foregroundStyle(ReadingStyle.inkPrimary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(.rect)
@@ -107,7 +109,7 @@ struct ReaderControlsSheet: View {
                 model.enlargeText()
             } label: {
                 Text("A")
-                    .font(.custom("Charter-Roman", size: 24, relativeTo: .title2))
+                    .font(.custom(AppStyle.readingFontRegular, size: 24, relativeTo: .title2))
                     .foregroundStyle(ReadingStyle.inkPrimary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(.rect)
@@ -131,7 +133,7 @@ struct ReaderControlsSheet: View {
             HStack(spacing: 10) {
                 Image(systemName: model.bookmark == nil ? "bookmark" : "bookmark.fill")
                     .font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(ReadingStyle.accent)
+                    .foregroundStyle(model.bookmark == nil ? ReadingStyle.inkPrimary : ReadingStyle.accent)
                     .frame(width: ReadingStyle.iconSize, height: ReadingStyle.iconSize)
                 Text(model.bookmarkLabel ?? "")
                     .font(.body)
@@ -163,7 +165,7 @@ struct ReaderControlsSheet: View {
                         .frame(height: 46)
                         .background(ReadingStyle.accent, in: .rect(cornerRadius: 12))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(StillButtonStyle())
                 .disabled(model.bookmark == nil)
                 .opacity(model.bookmark == nil ? 0.4 : 1)
             }

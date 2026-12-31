@@ -4,10 +4,10 @@ import Foundation
 struct FileNameMetadataHandler: MetadataSourceHandler {
     let next: (any MetadataSourceHandler)? = nil
 
-    func fill(_ draft: PaperDraft, document: DocumentHandle, doi: String?) async -> PaperDraft {
+    func fill(_ draft: PaperDraft, document: OpenedDocument, doi: String?) async -> PaperDraft {
         var filled = draft
         if filled.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            filled.title = document.fileURL.deletingPathExtension().lastPathComponent
+            filled.title = document.handle.fileURL.deletingPathExtension().lastPathComponent
         }
         filled.doi = doi ?? draft.doi
         filled.metadataSource = .fileName

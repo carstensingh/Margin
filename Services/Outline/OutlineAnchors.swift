@@ -1,4 +1,5 @@
 // Turns outline items into entries, anchoring each to its heading block and finding the current one.
+import CoreGraphics
 import Foundation
 import OSLog
 
@@ -6,6 +7,7 @@ struct OutlineItem: Sendable, Equatable {
     var title: String
     var level: Int
     var pageIndex: Int
+    var point: CGPoint?
 }
 
 struct OutlineAnchors: Sendable {
@@ -39,7 +41,7 @@ struct OutlineAnchors: Sendable {
             if pages[item.pageIndex] == nil, let page = await page(item.pageIndex, of: document) {
                 pages[item.pageIndex] = page
             }
-            let block = pages[item.pageIndex].flatMap { OutlineAnchors.block(titled: item.title, in: $0) }
+            let block = pages[item.pageIndex].flatMap { OutlineAnchors.block(titled: item.title, near: item.point, in: $0) }
             entries.append(OutlineEntry(
                 id: index,
                 title: item.title,
@@ -57,12 +59,12 @@ struct OutlineAnchors: Sendable {
             return try await extractor.extract(page: index, of: document)
         } catch {
             Logger(subsystem: "com.carstensingh.margin", category: "outline")
-                .info("Page \(index) not read for the outline: \(String(describing: error), privacy: .public)")
+                .info("Page \(index) not read for the outline: \(String(describing: error), privacy: .private)")
             return nil
         }
     }
 
-    private static func block(titled title: String, in page: PageText) -> TextBlock? {
+    static func block(titled title: String, near point: CGPoint? = nil, in page: PageText) -> TextBlock? {
         let wanted = normalized(title)
         guard !wanted.isEmpty else { return nil }
         let blocks = page.blocks.sorted { $0.order < $1.order }
@@ -70,7 +72,15 @@ struct OutlineAnchors: Sendable {
             let text = normalized(block.text)
             return !text.isEmpty && (text.hasPrefix(wanted) || text.hasSuffix(wanted)) && text.count <= wanted.count + 12
         }
-        return matches.first { $0.kind == .heading } ?? matches.first
+        let titled = matches.filter { $0.kind == .heading }.isEmpty ? matches : matches.filter { $0.kind == .heading }
+        guard let point else { return titled.first }
+        if let nearest = titled.min(by: { distance($0, point) < distance($1, point) }) { return nearest }
+        let below = blocks.filter { $0.kind == .heading && $0.bounds.maxY <= point.y + 12 && point.y - $0.bounds.maxY <= 60 }
+        return below.min { distance($0, point) < distance($1, point) }
+    }
+
+    private static func distance(_ block: TextBlock, _ point: CGPoint) -> CGFloat {
+        abs(block.bounds.maxY - point.y) + abs(block.bounds.minX - point.x) / 100
     }
 
     private static func offset(of text: String, in pageText: String) -> Int? {

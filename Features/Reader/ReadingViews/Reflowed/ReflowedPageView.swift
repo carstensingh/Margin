@@ -1,42 +1,6 @@
 // Scrolling one-column view of the paper's extracted text, matching frame 05.
 import SwiftUI
 
-@MainActor
-final class ReflowedLandingBudget {
-    private var token = 0
-    private var remaining = 0
-    private var top: CGFloat?
-
-    private func follow(_ jump: ReflowedJump) {
-        guard jump.token != token else { return }
-        token = jump.token
-        remaining = 3
-        top = nil
-    }
-
-    func finish(for jump: ReflowedJump) {
-        follow(jump)
-        remaining = 0
-    }
-
-    func spend(for jump: ReflowedJump) -> Bool {
-        follow(jump)
-        guard remaining > 0 else { return false }
-        remaining -= 1
-        return true
-    }
-
-    func seen(_ top: CGFloat, for jump: ReflowedJump) {
-        follow(jump)
-        self.top = top
-    }
-
-    func isSettled(_ jump: ReflowedJump, at line: CGFloat) -> Bool {
-        follow(jump)
-        return top.map { abs($0 - line) < 1 } ?? false
-    }
-}
-
 struct ReflowedItemEdge: Equatable, Sendable {
     var targetTop: CGFloat?
     var coversTop: Bool
@@ -46,7 +10,10 @@ struct ReflowedPageView: View {
     let model: ReflowedReadingModel
 
     @State private var position = ScrollPosition(idType: String.self)
-    @State private var budget = ReflowedLandingBudget()
+
+    private var budget: ReflowedLandingBudget {
+        model.budget
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {

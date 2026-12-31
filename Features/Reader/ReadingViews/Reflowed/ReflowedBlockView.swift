@@ -121,7 +121,40 @@ struct ReflowedBlockView: View {
         )
     }
 
-    private func selectable(_ text: NSAttributedString) -> some View {
+    @ScaledMetric(relativeTo: .footnote) private var noteLine = ReadingStyle.noteLine
+
+    @ViewBuilder private func selectable(_ text: NSAttributedString) -> some View {
+        let notes = model.marks(for: item).filter { !($0.note ?? "").isEmpty }
+        if notes.isEmpty {
+            selection(text)
+        } else {
+            VStack(alignment: .leading, spacing: ReadingStyle.blockSpacing) {
+                selection(text)
+                ForEach(notes, id: \.id) { mark in
+                    Button {
+                        model.highlights.mediator.send(.markTapped(mark.id))
+                    } label: {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(ReadingStyle.inkPrimary.opacity(0.7))
+                                .frame(width: ReadingStyle.noteIcon, height: noteLine)
+                            Text(mark.note ?? "")
+                                .font(.footnote)
+                                .lineHeight(.exact(points: noteLine))
+                                .foregroundStyle(ReadingStyle.inkSecondary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("highlight-note")
+                }
+            }
+        }
+    }
+
+    private func selection(_ text: NSAttributedString) -> some View {
         ReflowedTextView(
             text: text,
             marks: model.marks(for: item),
@@ -129,7 +162,7 @@ struct ReflowedBlockView: View {
             refresh: model.highlights.refresh,
             onSelect: { range, frame in model.select(range, frame: frame, in: item) },
             onLink: { _ = model.open($0) },
-            onMark: { model.highlights.onTap($0) },
+            onMark: { model.highlights.mediator.send(.markTapped($0)) },
             onAttach: { view in
                 if item.kind == .paragraph { model.attach(view, to: item.id) }
             }

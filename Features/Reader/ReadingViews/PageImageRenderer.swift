@@ -21,6 +21,11 @@ struct PageSelection: Sendable, Equatable {
 actor PageImageRenderer {
     private var openURL: URL?
     private var openDocument: PDFDocument?
+    private let anchors: TextAnchorService
+
+    init(anchors: TextAnchorService = TextAnchorService()) {
+        self.anchors = anchors
+    }
 
     private func page(_ index: Int, of url: URL) -> PDFPage? {
         if openURL != url || openDocument == nil {
@@ -41,14 +46,14 @@ actor PageImageRenderer {
 
     func rects(of anchor: TextAnchor, page index: Int, of url: URL) -> [CGRect] {
         guard let page = page(index, of: url), let string = page.string else { return [] }
-        guard let range = TextAnchorService().range(of: anchor, in: string) else {
+        guard let range = anchors.range(of: anchor, in: string) else {
             return interruptedRanges(of: anchor, in: string).flatMap { lineRects(page.selection(for: NSRange($0, in: string)), on: page) }
         }
         return lineRects(page.selection(for: NSRange(range, in: string)), on: page)
     }
 
     private func interruptedRanges(of anchor: TextAnchor, in string: String, reach: Int = 400) -> [Range<String.Index>] {
-        let service = TextAnchorService()
+        let service = anchors
         let words = anchor.quoted.split(whereSeparator: \.isWhitespace)
         guard words.count >= 4 else { return [] }
         for count in stride(from: words.count - 1, through: 2, by: -1) {

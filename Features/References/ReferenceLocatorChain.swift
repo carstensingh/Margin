@@ -20,7 +20,7 @@ protocol ReferenceHandler: Sendable {
 
 extension ReferenceHandler {
     func pass(_ query: ReferenceQuery) async -> ReferenceLocation {
-        await next?.locate(query) ?? .unknown(pageIndex: query.caption?.page.pageIndex ?? query.mention.pageIndex)
+        await (next ?? PageFallbackHandler()).locate(query)
     }
 }
 
@@ -28,11 +28,13 @@ struct CaptionHandler: ReferenceHandler {
     let extractor: any TextExtracting
     let pages: any PageCounting
     let next: (any ReferenceHandler)?
+    var reach = 3
 
     func locate(_ query: ReferenceQuery) async -> ReferenceLocation {
         var found = query
         let count = await pages.pageCount(of: query.document.fileURL) ?? 0
-        for page in Self.order(around: query.mention.pageIndex, count: count) {
+        let home = query.mention.pageIndex
+        for page in Self.order(around: home, count: count) where abs(page - home) <= reach {
             guard let text = try? await extractor.extract(page: page, of: query.document) else { continue }
             if let block = Self.caption(for: query.mention, in: text) {
                 found.caption = ReferenceCaption(block: block, page: text)

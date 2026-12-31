@@ -52,18 +52,22 @@ struct CrossrefClientTests {
         }
     }
 
-    @Test func rateLimitCarriesRetryAfterAndHoldsTheNextLookup() async throws {
+    @Test func rateLimitCarriesRetryAfterAndTheClientDoesNotHoldTheNextLookup() async {
         let limited = client(CrossrefRateLimitedStub.self)
         await #expect(throws: CrossrefError.rateLimited(retryAfter: 120)) {
             try await limited.lookup(doi: doi)
         }
-        do {
-            _ = try await limited.lookup(doi: doi)
-            Issue.record("The second lookup should be held back")
-        } catch CrossrefError.rateLimited(let retryAfter) {
-            let remaining = try #require(retryAfter)
-            #expect(remaining < 120)
-            #expect(remaining > 100)
+        await #expect(throws: CrossrefError.rateLimited(retryAfter: 120)) {
+            try await limited.lookup(doi: doi)
+        }
+    }
+
+    @Test func serverErrorsAndOtherStatusesAreNeitherOfflineNorNotFound() async {
+        await #expect(throws: CrossrefError.server(status: 503)) {
+            try await client(CrossrefServerErrorStub.self).lookup(doi: doi)
+        }
+        await #expect(throws: CrossrefError.server(status: 403)) {
+            try await client(CrossrefForbiddenStub.self).lookup(doi: doi)
         }
     }
 

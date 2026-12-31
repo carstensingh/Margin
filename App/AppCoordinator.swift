@@ -71,6 +71,7 @@ final class AppCoordinator: LibraryRouting {
         let inbox = ImportInbox(directory: locations.inboxDirectory)
         let isUnderTest = AppContainer.isRunningTests || AppContainer.isUITesting
         let lookup = isUnderTest ? nil : MetadataChain.liveLookup()
+        let lookups = MetadataLookupTasks()
         let services = LibraryServices(
             repositories: repositories,
             importer: FileImportService.live(
@@ -78,15 +79,17 @@ final class AppCoordinator: LibraryRouting {
                 fileStore: fileStore,
                 inspector: inspector,
                 inbox: inbox,
-                lookup: lookup
+                lookup: lookup,
+                lookups: lookups
             ),
-            metadata: MetadataChain.sources(lookup: lookup, inspector: inspector),
+            metadata: MetadataChain.sources(lookup: lookup),
             inspector: inspector,
             fileStore: fileStore,
             inbox: inbox,
             settings: AppSettings(suiteName: locations.defaultsSuiteName),
             shelfPreferences: ShelfPreferences(suiteName: locations.defaultsSuiteName),
-            textCache: TextCacheFileStore(root: locations.textCacheRoot)
+            textCache: TextCacheFileStore(root: locations.textCacheRoot),
+            lookups: lookups
         )
         return LibraryCoordinator(services: services, router: self)
     }
@@ -106,6 +109,7 @@ final class AppCoordinator: LibraryRouting {
             highlights: repositories.highlights,
             preferences: AppSettings(suiteName: locations.defaultsSuiteName),
             lastPositions: container.lastPositions,
+            colors: DefaultsHighlightColorMemory(suiteName: locations.defaultsSuiteName),
             close: { [weak self] in self?.pop() }
         )
     }

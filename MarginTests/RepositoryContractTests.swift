@@ -589,6 +589,32 @@ import Testing
     }
 
     @Test(arguments: RepositoryBackend.allCases)
+    func detailsAndMetadataChangesAreAnnouncedOnEveryShelfThePaperIsOn(backend: RepositoryBackend) async throws {
+        let repos = try backend.make()
+        let ecology = try await repos.shelves.insert(name: "Ecology")
+        let methods = try await repos.shelves.insert(name: "Methods")
+        _ = try await repos.shelves.insert(name: "Untouched")
+        let paper = try await repos.papers.insert(.sample(shelves: [ecology, methods]))
+        let unshelved = try await repos.papers.insert(.sample("Unshelved"))
+        var changes = repos.shelves.changes.makeAsyncIterator()
+        let found = PaperMetadata(title: "Kelp", authors: ["Scott Ling"], journal: "Nature", year: 2024, source: .crossref)
+        let details = PaperDetailsChange(title: "Kelp forests", authors: ["Scott Ling"], journal: "Nature", year: 2024, doi: nil)
+
+        try await repos.papers.update(unshelved, .metadata(found))
+        try await repos.papers.update(paper, .metadata(found))
+        let afterMetadata = await [changes.next(), changes.next()]
+        try await repos.papers.update(paper, .details(details))
+        let afterDetails = await [changes.next(), changes.next()]
+        let sentinel = try await repos.shelves.insert(name: "Sentinel")
+
+        for announced in [afterMetadata, afterDetails] {
+            #expect(announced.contains(.updated(ecology.rawValue)))
+            #expect(announced.contains(.updated(methods.rawValue)))
+        }
+        #expect(await changes.next() == .inserted(sentinel.rawValue))
+    }
+
+    @Test(arguments: RepositoryBackend.allCases)
     func deletingAPaperIsAnnouncedOnEveryShelfItWasOn(backend: RepositoryBackend) async throws {
         let repos = try backend.make()
         let ecology = try await repos.shelves.insert(name: "Ecology")

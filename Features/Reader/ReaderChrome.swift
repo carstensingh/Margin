@@ -60,7 +60,7 @@ struct ReaderToolbar: View {
     var body: some View {
         HStack(spacing: 0) {
             item("book", "Library", onLibrary)
-            item("list.bullet", "Outline", onOutline)
+            item("line.3.horizontal", "Outline", onOutline)
                 .disabled(!outlineEnabled)
                 .opacity(outlineEnabled ? 1 : 0.4)
             item("bookmark", "Go to bookmark", onBookmark)
@@ -83,8 +83,14 @@ struct ReaderToolbar: View {
                 .frame(width: ReadingStyle.pillHeight, height: ReadingStyle.pillHeight)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StillButtonStyle())
         .frame(maxWidth: .infinity)
         .accessibilityLabel(label)
+    }
+}
+
+struct StillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }

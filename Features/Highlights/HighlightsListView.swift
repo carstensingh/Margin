@@ -4,11 +4,16 @@ import SwiftUI
 struct HighlightsListView: View {
     @Bindable var model: HighlightsViewModel
 
+    @ScaledMetric(relativeTo: .callout) private var quoteLine = AppStyle.TextStyle.quote.lineHeight
+    @ScaledMetric(relativeTo: .subheadline) private var noteLine: CGFloat = 20
+    @ScaledMetric(relativeTo: .footnote) private var metaLine: CGFloat = 18
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             bar
             Text(model.title)
                 .font(AppStyle.font(.footnote))
+                .lineHeight(.exact(points: metaLine))
                 .foregroundStyle(AppStyle.inkTertiary)
                 .lineLimit(1)
                 .padding(.top, 10)
@@ -106,15 +111,17 @@ struct HighlightsListView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(HighlightFormatting.quote(highlight))
                     .font(AppStyle.font(.quote))
-                    .lineSpacing(AppStyle.lineSpacing(.quote))
+                    .lineHeight(.exact(points: quoteLine))
                     .foregroundStyle(AppStyle.inkPrimary)
                 if let note = highlight.note, !note.isEmpty {
                     Text(note)
                         .font(AppStyle.font(.subheadline))
+                        .lineHeight(.exact(points: noteLine))
                         .foregroundStyle(AppStyle.inkSecondary)
                 }
                 Text(model.meta(highlight))
                     .font(AppStyle.font(.footnote))
+                    .lineHeight(.exact(points: metaLine))
                     .foregroundStyle(AppStyle.inkTertiary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

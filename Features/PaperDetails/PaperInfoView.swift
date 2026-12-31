@@ -64,6 +64,9 @@ struct PaperInfoView: View {
         .task {
             await model.observe()
         }
+        .onDisappear {
+            model.stop()
+        }
     }
 
     private func heading(_ paper: PaperSnapshot) -> some View {
@@ -120,7 +123,7 @@ struct PaperInfoView: View {
                 label: "Find Information from DOI",
                 labelColor: AppStyle.accent,
                 isLast: true,
-                action: { Task { await model.findInformation() } }
+                action: { model.startFindingInformation() }
             ) {
                 EmptyView()
             }
@@ -156,7 +159,7 @@ struct PaperInfoView: View {
             }
             .overlay(alignment: .trailing) {
                 Button {
-                    Task { await model.copyDOI() }
+                    model.copyDOI()
                 } label: {
                     Color.clear
                         .frame(width: AppStyle.Size.touchTarget, height: AppStyle.Size.touchTarget)
@@ -172,7 +175,7 @@ struct PaperInfoView: View {
     }
 
     private var shelves: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppStyle.Spacing.x10) {
             HStack {
                 Text("Shelves")
                     .font(AppStyle.font(.headline))

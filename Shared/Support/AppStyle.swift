@@ -8,6 +8,7 @@ enum AppStyle {
     static let sunken = dynamic(light: 0xEAE3D7, dark: 0x15130F)
     static let glass = dynamic(light: 0xFBF8F2, dark: 0x2A2622).opacity(0.85)
     static let paper = Color(uiColor: uiColor(0xFFFDF9))
+    static let popupFill = Color(uiColor: uiColor(0xF7F3EC))
     static let inkPrimary = dynamic(light: 0x1F1B16, dark: 0xEDE6DA)
     static let inkSecondary = dynamic(light: 0x5B5349, dark: 0xB8AE9F)
     static let inkTertiary = dynamic(light: 0x736A5E, dark: 0x9A9184)
@@ -138,9 +139,12 @@ enum AppStyle {
     enum Spacing {
         static let x4: CGFloat = 4
         static let x8: CGFloat = 8
+        static let x10: CGFloat = 10
         static let x12: CGFloat = 12
+        static let x14: CGFloat = 14
         static let x16: CGFloat = 16
         static let x20: CGFloat = 20
+        static let x22: CGFloat = 22
         static let x24: CGFloat = 24
         static let x32: CGFloat = 32
         static let screenGutter: CGFloat = 16
@@ -152,7 +156,9 @@ enum AppStyle {
         static let cover: CGFloat = 6
         static let card: CGFloat = 12
         static let chip: CGFloat = 20
+        static let popup: CGFloat = 20
         static let glassButton: CGFloat = 22
+        static let confirmationCard: CGFloat = 28
         static let toolbar: CGFloat = 28
         static let menu: CGFloat = 30
         static let sheetTop: CGFloat = 32
@@ -160,6 +166,7 @@ enum AppStyle {
 
     enum Size {
         static let touchTarget: CGFloat = 44
+        static let smallIcon: CGFloat = 18
         static let icon: CGFloat = 24
         static let glassButton: CGFloat = 44
         static let primaryButton = CGSize(width: 240, height: 50)
@@ -168,7 +175,9 @@ enum AppStyle {
         static let highlightChip: CGFloat = 36
         static let highlightChipPitch: CGFloat = 48
         static let paperCardCover: CGFloat = 150
-        static let readerControlsSheet: CGFloat = 372
+        static let paperListRow: CGFloat = 90
+        static let readerControlsSheet: CGFloat = 360
+        static let popupWidth: CGFloat = 370
     }
 
     private static func uiTextStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {

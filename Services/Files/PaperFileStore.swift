@@ -1,5 +1,6 @@
 // Facade over FileManager that keeps each imported paper file in its own Documents/Papers folder.
 import Foundation
+import OSLog
 
 struct PaperFileStore: PaperFileStoring {
     let directory: URL
@@ -23,6 +24,7 @@ struct PaperFileStore: PaperFileStoring {
             )
             try FileManager.default.copyItem(at: source, to: url(for: fileName))
         } catch {
+            log(error, "Paper file not stored")
             throw ImportError.storageFailed
         }
         return fileName
@@ -40,7 +42,22 @@ struct PaperFileStore: PaperFileStoring {
         do {
             try FileManager.default.removeItem(at: target)
         } catch {
+            log(error, "Paper file not removed")
             throw ImportError.storageFailed
         }
+    }
+
+    func byteCount(of fileName: String) -> Int64? {
+        do {
+            return try url(for: fileName).resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init)
+        } catch {
+            log(error, "Paper file size not read")
+            return nil
+        }
+    }
+
+    private func log(_ error: any Error, _ context: String) {
+        Logger(subsystem: "com.carstensingh.margin", category: "files")
+            .error("\(context, privacy: .public): \(String(describing: error), privacy: .private)")
     }
 }

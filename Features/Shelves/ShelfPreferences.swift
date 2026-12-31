@@ -65,6 +65,6 @@ struct ShelfPreferences: Sendable {
 
     private func record(_ error: any Error) {
         Logger(subsystem: "com.carstensingh.margin", category: "shelves")
-            .error("Shelf view choice not kept: \(String(describing: error), privacy: .public)")
+            .error("Shelf view choice not kept: \(String(describing: error), privacy: .private)")
     }
 }

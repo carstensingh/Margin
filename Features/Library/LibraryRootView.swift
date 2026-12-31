@@ -30,7 +30,7 @@ struct LibraryRootView: View {
                 Task { await coordinator.importFiles([url], origin: coordinator.origin(of: url)) }
             }
             .sheet(item: importSheet) { model in
-                ImportSheetView(model: model, coordinator: coordinator)
+                ImportSheetView(model: model)
             }
             .sheet(item: $coordinator.shelfPicker) { model in
                 ShelfPickerSheet(model: model) {

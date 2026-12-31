@@ -161,6 +161,40 @@ final class ReaderScreensUITests: MarginUITestCase {
         shot("06 Reader column dark")
     }
 
+    func testNoteMarkerUnderANotedHighlight() {
+        launch()
+        openReader(.ecology)
+        let paragraphs = waitForParagraphs()
+        guard let paragraph = paragraphs.first(where: { $0.frame.minY > 150 && $0.frame.minY < 500 }) ?? covering(paragraphs) else {
+            XCTFail("No paragraph to select")
+            return
+        }
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: paragraph.frame.minX + 90, dy: max(paragraph.frame.minY, 150) + 44)).press(forDuration: 1.1)
+        XCTAssertTrue(app.buttons["Note"].waitForExistence(timeout: 6), "Highlight menu did not appear")
+        shot("08 Selection with handles")
+        app.buttons["Note"].tap()
+        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 10), "Note sheet did not open")
+        let box = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Note'")).allElementsBoundByIndex.max { $0.frame.height < $1.frame.height }
+        box?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+        Thread.sleep(forTimeInterval: 1)
+        app.typeText("Compare with the 2019 survey.")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 10))
+        let marker = app.buttons["highlight-note"]
+        var swipes = 0
+        while !(marker.exists && marker.frame.midY > 150 && marker.frame.midY < 720), swipes < 6 {
+            readerSwipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(marker.exists, "The note marker is missing under the noted highlight")
+        XCTAssertEqual(marker.label, "Compare with the 2019 survey.")
+        shot("05 Note marker under a noted highlight")
+        marker.tap()
+        XCTAssertTrue(app.buttons["Remove highlight"].waitForExistence(timeout: 10), "A tap on the note marker should open the highlight sheet")
+        app.buttons["Remove highlight"].tap()
+        XCTAssertTrue(marker.waitForNonExistence(timeout: 10), "The marker should go with its highlight")
+    }
+
     func testReaderControls() {
         launch(textSize: nil)
         openReader(.physics)

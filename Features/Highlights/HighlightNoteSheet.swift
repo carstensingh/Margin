@@ -13,6 +13,7 @@ struct HighlightNoteSheet: View {
 
     @State private var detent = HighlightNoteSheet.resting
     @FocusState private var focus: Field?
+    @ScaledMetric(relativeTo: .callout) private var quoteLine = AppStyle.TextStyle.quote.lineHeight
 
     var body: some View {
         VStack(spacing: 0) {
@@ -80,13 +81,13 @@ struct HighlightNoteSheet: View {
                 HighlightChip(color: model.color)
                 Text(model.quote)
                     .font(AppStyle.font(.quote))
-                    .lineSpacing(AppStyle.lineSpacing(.quote))
+                    .lineHeight(.exact(points: quoteLine))
                     .foregroundStyle(AppStyle.inkPrimary)
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             colorRow
-            field("Section", isFocused: focus == .section) {
+            field("Section", height: 62, isFocused: focus == .section) {
                 HStack {
                     TextField("", text: $model.section)
                         .focused($focus, equals: .section)
@@ -97,11 +98,12 @@ struct HighlightNoteSheet: View {
                 }
             }
             .accessibilityLabel("Section")
-            field("Note", isFocused: focus == .note) {
+            field("Note", height: 110, isFocused: focus == .note) {
                 TextField("", text: $model.note, axis: .vertical)
                     .focused($focus, equals: .note)
-                    .lineLimit(3...8)
+                    .lineLimit(1...8)
             }
+            .onTapGesture { focus = .note }
             .accessibilityLabel("Note")
             Button {
                 Task { await model.remove() }
@@ -138,7 +140,7 @@ struct HighlightNoteSheet: View {
         .frame(height: AppStyle.Size.touchTarget)
     }
 
-    private func field(_ label: String, isFocused: Bool, @ViewBuilder content: () -> some View) -> some View {
+    private func field(_ label: String, height: CGFloat, isFocused: Bool, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(AppStyle.font(.caption))
@@ -148,9 +150,10 @@ struct HighlightNoteSheet: View {
                 .foregroundStyle(AppStyle.inkPrimary)
                 .tint(AppStyle.accent)
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 11)
+        .padding(.horizontal, 15)
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
+        .contentShape(.rect)
         .background(AppStyle.page, in: .rect(cornerRadius: AppStyle.Radius.card))
         .overlay {
             RoundedRectangle(cornerRadius: AppStyle.Radius.card)

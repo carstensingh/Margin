@@ -1,6 +1,7 @@
-// Import chain handler for PDFs: duplicate check, file copy, DOI, insert, then the Crossref lookup afterwards.
+// Import chain handler for PDFs: duplicate check, file copy, DOI, insert, then an owned Crossref lookup task.
 import Foundation
 import OSLog
+import PDFKit
 import UniformTypeIdentifiers
 
 struct PDFImportHandler: ImportHandler {
@@ -10,7 +11,8 @@ struct PDFImportHandler: ImportHandler {
     private let inspector: any PDFFileInspecting
     private let doiFinder: any DOIFinding
     private let metadata: any MetadataSourceHandler
-    private let hasher = DocumentContentHasher()
+    private let lookups: MetadataLookupTasks
+    private let hasher: DocumentContentHasher
 
     init(
         papers: any PaperRepository,
@@ -18,6 +20,8 @@ struct PDFImportHandler: ImportHandler {
         inspector: any PDFFileInspecting,
         doiFinder: any DOIFinding,
         metadata: any MetadataSourceHandler,
+        lookups: MetadataLookupTasks,
+        hasher: DocumentContentHasher = DocumentContentHasher(),
         next: (any ImportHandler)?
     ) {
         self.papers = papers
@@ -25,6 +29,8 @@ struct PDFImportHandler: ImportHandler {
         self.inspector = inspector
         self.doiFinder = doiFinder
         self.metadata = metadata
+        self.lookups = lookups
+        self.hasher = hasher
         self.next = next
     }
 
@@ -38,14 +44,20 @@ struct PDFImportHandler: ImportHandler {
             guard let next else { throw ImportError.unsupported(source.pathExtension) }
             return try await next.handle(request)
         }
-        let facts = try inspector.facts(at: source)
+        guard let pdf = PDFDocument(url: source) else { throw ImportError.unreadable }
+        let facts = try inspector.facts(of: pdf, at: source)
         if let existing = try await duplicate(of: source, byteCount: facts.byteCount) {
             throw ImportError.duplicate(existing)
         }
         let storageID = PaperID()
+        let handle = DocumentHandle(paperID: storageID, fileURL: source)
+        let doi: String?
+        if let finder = doiFinder as? any PDFDOIHandler {
+            doi = finder.findDOI(in: pdf)
+        } else {
+            doi = await doiFinder.findDOI(in: handle)
+        }
         let fileName = try fileStore.store(source, as: storageID)
-        let storedURL = fileStore.url(for: fileName)
-        let doi = await doiFinder.findDOI(in: DocumentHandle(paperID: storageID, fileURL: storedURL))
         let draft = PaperDraft(
             title: source.deletingPathExtension().lastPathComponent,
             authors: [],
@@ -58,20 +70,29 @@ struct PDFImportHandler: ImportHandler {
             license: nil,
             shelfIDs: request.shelfIDs
         )
-        let local = await metadata.fill(draft, document: DocumentHandle(paperID: storageID, fileURL: storedURL), doi: nil)
+        let opened = OpenedDocument(
+            handle: DocumentHandle(paperID: storageID, fileURL: fileStore.url(for: fileName)),
+            title: facts.title,
+            authors: facts.authors
+        )
+        let local = await metadata.fill(draft, document: opened, doi: nil)
         let id = try await insert(local)
         if let doi {
-            let document = DocumentHandle(paperID: id, fileURL: storedURL)
-            Task {
+            let document = OpenedDocument(
+                handle: DocumentHandle(paperID: id, fileURL: opened.handle.fileURL),
+                title: opened.title,
+                authors: opened.authors
+            )
+            await lookups.start(for: id) {
                 await lookUp(doi, for: id, inserted: local, document: document)
             }
         }
-        return ImportResult(paperID: id, doi: doi)
+        return ImportResult(paperID: id)
     }
 
-    private func lookUp(_ doi: String, for id: PaperID, inserted: PaperDraft, document: DocumentHandle) async {
+    private func lookUp(_ doi: String, for id: PaperID, inserted: PaperDraft, document: OpenedDocument) async {
         let filled = await metadata.fill(inserted, document: document, doi: doi)
-        guard filled.metadataSource == .crossref else { return }
+        guard filled.metadataSource == .crossref, !Task.isCancelled else { return }
         do {
             guard let current = try await papers.paper(id), current.doi == doi else { return }
             guard current.metadataSource == .edited else {
@@ -95,7 +116,7 @@ struct PDFImportHandler: ImportHandler {
             try await papers.update(id, .details(details))
         } catch {
             Logger(subsystem: "com.carstensingh.margin", category: "import")
-                .error("Looked-up details not saved: \(String(describing: error), privacy: .public)")
+                .error("Looked-up details not saved: \(String(describing: error), privacy: .private)")
         }
     }
 
@@ -107,7 +128,7 @@ struct PDFImportHandler: ImportHandler {
                 try fileStore.delete(fileName: draft.fileName)
             } catch let cleanupError {
                 Logger(subsystem: "com.carstensingh.margin", category: "import")
-                    .error("Stored file not removed: \(String(describing: cleanupError), privacy: .public)")
+                    .error("Stored file not removed: \(String(describing: cleanupError), privacy: .private)")
             }
             throw error
         }
@@ -116,8 +137,7 @@ struct PDFImportHandler: ImportHandler {
     private func duplicate(of source: URL, byteCount: Int64) async throws -> PaperID? {
         var sourceHash: String?
         for paper in try await papers.all(sortedBy: .dateAdded) {
-            let stored = fileStore.url(for: paper.fileName)
-            guard size(of: stored) == byteCount else { continue }
+            guard fileStore.byteCount(of: paper.fileName) == byteCount else { continue }
             let wanted: String
             if let sourceHash {
                 wanted = sourceHash
@@ -125,7 +145,7 @@ struct PDFImportHandler: ImportHandler {
                 wanted = try contentHash(of: source)
                 sourceHash = wanted
             }
-            if try contentHash(of: stored) == wanted {
+            if try contentHash(of: fileStore.url(for: paper.fileName)) == wanted {
                 return paper.id
             }
         }
@@ -138,12 +158,5 @@ struct PDFImportHandler: ImportHandler {
         } catch {
             throw ImportError.unreadable
         }
-    }
-
-    private func size(of url: URL) -> Int64? {
-        let attributes = FileManager.default.fileExists(atPath: url.path)
-            ? (try? FileManager.default.attributesOfItem(atPath: url.path))
-            : nil
-        return (attributes?[.size] as? NSNumber)?.int64Value
     }
 }

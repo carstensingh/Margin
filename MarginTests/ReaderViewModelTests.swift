@@ -45,7 +45,7 @@ struct ReaderViewModelTests {
         papers: (any PaperRepository)? = nil,
         bookmarks: (any BookmarkRepository)? = nil,
         references: ReferenceResolver? = nil,
-        outline: OutlineCoordinator? = nil,
+        hasOutline: Bool = false,
         highlighting: ReadingHighlights = ReadingHighlights(),
         closed: @escaping @MainActor () -> Void = {}
     ) -> ReaderViewModel {
@@ -62,9 +62,10 @@ struct ReaderViewModelTests {
             appearance: ReadingAppearance(),
             highlights: InMemoryHighlightRepository(library: library),
             highlightSections: StubHighlightSectionFinder(name: nil),
+            colors: DefaultsHighlightColorMemory(suiteName: "reader-view-model-tests"),
             highlighting: highlighting,
             references: references,
-            outline: outline,
+            hasOutline: { _ in hasOutline },
             close: closed
         )
     }
@@ -221,25 +222,44 @@ struct ReaderViewModelTests {
         await model.open()
         let marked = ReadingPosition(pageIndex: 1, anchor: anchor("first place", page: 1), mode: .reflowed)
         model.moved(to: marked)
-        model.highlighting.onLeftLanding()
+        model.highlighting.mediator.send(.leftLanding)
         #expect(!model.showsJumpBack)
         await model.placeBookmark()
         #expect(model.highlighting.landings == 1)
         let away = ReadingPosition(pageIndex: 3, anchor: anchor("second place", page: 3), mode: .reflowed)
         model.moved(to: away)
-        model.highlighting.onLeftLanding()
+        model.highlighting.mediator.send(.leftLanding)
         #expect(model.showsJumpBack)
         #expect(model.jumpBackLabel == "Back to bookmark · page 2")
-        model.highlighting.onLeftLanding()
+        model.highlighting.mediator.send(.leftLanding)
         #expect(model.returnStack.saved == [marked])
         model.returnToBookmark()
         #expect(model.position == marked)
         #expect(!model.showsJumpBack)
         model.moved(to: away)
-        model.highlighting.onLeftLanding()
+        model.highlighting.mediator.send(.leftLanding)
         #expect(model.showsJumpBack)
         model.returnFromJump()
         #expect(model.position == marked)
+        #expect(!model.showsJumpBack)
+    }
+
+    @Test func theSheetJumpBackKeepsOlderPlacesToReturnTo() async throws {
+        let paper = try await makePaper()
+        let model = makeModel(paper)
+        await model.open()
+        let marked = ReadingPosition(pageIndex: 1, anchor: anchor("first place", page: 1), mode: .reflowed)
+        model.moved(to: marked)
+        await model.placeBookmark()
+        let reading = ReadingPosition(pageIndex: 4, anchor: anchor("reading here", page: 4), mode: .reflowed)
+        model.moved(to: reading)
+        model.jump(toSection: anchor("3. Results", page: 6))
+        #expect(model.returnStack.saved == [reading])
+        model.returnToBookmark()
+        #expect(model.position == marked)
+        #expect(model.returnStack.saved == [reading])
+        model.returnFromJump()
+        #expect(model.position == reading)
         #expect(!model.showsJumpBack)
     }
 
@@ -252,7 +272,7 @@ struct ReaderViewModelTests {
         await model.placeBookmark()
         let away = ReadingPosition(pageIndex: 6, anchor: anchor("second place", page: 6), mode: .reflowed)
         model.moved(to: away)
-        model.highlighting.onLeftLanding()
+        model.highlighting.mediator.send(.leftLanding)
         model.jumpToBookmark()
         #expect(model.position == marked)
         #expect(model.returnStack.saved == [away])
@@ -313,13 +333,13 @@ struct ReaderViewModelTests {
         let highlighting = ReadingHighlights()
         let model = makeModel(paper, references: ReferenceResolver(locator: locator, extractor: CountingTextExtractor()), highlighting: highlighting)
         await model.open()
-        highlighting.onCrop(ReadingCrop(kind: .equation, pageIndex: 3, bounds: CGRect(x: 1, y: 2, width: 30, height: 10), caption: nil, text: "a = b (1)"))
+        highlighting.mediator.send(.cropTapped(ReadingCrop(kind: .equation, pageIndex: 3, bounds: CGRect(x: 1, y: 2, width: 30, height: 10), caption: nil, text: "a = b (1)")))
         #expect(model.popup?.title == "Equation 1 · page 4")
         #expect(model.popup?.action == nil)
         model.closePopup()
         #expect(model.popup == nil)
         #expect(!model.showsJumpBack)
-        highlighting.onCrop(ReadingCrop(kind: .figure, pageIndex: 3, bounds: CGRect(x: 1, y: 2, width: 30, height: 10), caption: nil, text: ""))
+        highlighting.mediator.send(.cropTapped(ReadingCrop(kind: .figure, pageIndex: 3, bounds: CGRect(x: 1, y: 2, width: 30, height: 10), caption: nil, text: "")))
         #expect(model.popup?.title == "Figure · page 4")
         #expect(model.popup?.caption == nil)
         #expect(model.popup?.action == nil)
@@ -328,11 +348,10 @@ struct ReaderViewModelTests {
     @Test func theOutlineButtonFollowsTheEntriesAndASectionJumpArmsThePill() async throws {
         let paper = try await makePaper()
         let heading = anchor("3. Results", page: 6)
-        let entries = [OutlineEntry(id: 0, title: "3. Results", level: 1, pageIndex: 6, anchor: heading)]
-        let full = makeModel(paper, outline: OutlineCoordinator(provider: StubOutlineProvider(entries: entries), extractor: CountingTextExtractor()))
+        let full = makeModel(paper, hasOutline: true)
         await full.open()
         #expect(full.outlineEnabled)
-        #expect(full.outlineSheet() != nil)
+        #expect(full.paper != nil)
         let start = ReadingPosition(pageIndex: 1, anchor: anchor("reading here", page: 1), mode: .reflowed)
         full.moved(to: start)
         full.showsOutline = true
@@ -344,7 +363,7 @@ struct ReaderViewModelTests {
         #expect(full.position == start)
         full.jump(toSection: TextAnchor(quoted: "", before: "", after: "", pageIndex: 4))
         #expect(full.position == ReadingPosition(pageIndex: 4, anchor: nil, mode: .reflowed))
-        let empty = makeModel(paper, outline: OutlineCoordinator(provider: StubOutlineProvider(entries: []), extractor: CountingTextExtractor()))
+        let empty = makeModel(paper, hasOutline: false)
         await empty.open()
         #expect(!empty.outlineEnabled)
         let none = makeModel(paper)

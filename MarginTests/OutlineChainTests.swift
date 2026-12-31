@@ -70,6 +70,20 @@ struct OutlineChainTests {
         #expect(await handler.outline(for: try fixture(name)).isEmpty)
     }
 
+    @Test func theDestinationPointPicksBetweenHeadingsAndRescuesATitleThatDoesNotMatch() {
+        let page = PageText(pageIndex: 0, blocks: [
+            TextBlock(text: "Results", kind: .heading, bounds: CGRect(x: 40, y: 700, width: 120, height: 16), order: 0),
+            TextBlock(text: "Seeds were counted.", kind: .paragraph, bounds: CGRect(x: 40, y: 600, width: 300, height: 60), order: 1),
+            TextBlock(text: "Results", kind: .heading, bounds: CGRect(x: 40, y: 300, width: 120, height: 16), order: 2),
+            TextBlock(text: "4 Closing remarks", kind: .heading, bounds: CGRect(x: 40, y: 150, width: 200, height: 16), order: 3)
+        ], source: .pdfKit)
+        #expect(OutlineAnchors.block(titled: "Results", in: page)?.order == 0)
+        #expect(OutlineAnchors.block(titled: "Results", near: CGPoint(x: 40, y: 320), in: page)?.order == 2)
+        #expect(OutlineAnchors.block(titled: "Discussion", near: CGPoint(x: 40, y: 170), in: page)?.order == 3)
+        #expect(OutlineAnchors.block(titled: "Discussion", near: CGPoint(x: 40, y: 500), in: page) == nil)
+        #expect(OutlineAnchors.block(titled: "Discussion", in: page) == nil)
+    }
+
     @Test func headingsBecomeEntriesWithNumberedSubsectionsNested() async throws {
         let extractor = ScriptedPagesExtractor(pages: [
             0: [("Kelp forest collapse", .heading), ("S. Ling, C. Johnson", .heading), ("Abstract text", .paragraph), ("1. Introduction", .heading)],

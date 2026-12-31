@@ -56,9 +56,9 @@ struct LibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, AppStyle.Spacing.screenGutter)
-                .padding(.top, 14)
+                .padding(.top, AppStyle.Spacing.x14)
             }
-            LazyVStack(spacing: 22) {
+            LazyVStack(spacing: AppStyle.Spacing.x22) {
                 ForEach(model.sections) { section in
                     ShelfRowView(section: section, model: model)
                 }

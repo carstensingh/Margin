@@ -37,6 +37,42 @@ struct ReflowedJump: Equatable, Sendable {
 private let floatingKinds: Set<BlockKind> = [.caption, .table, .figure, .footnote]
 
 @MainActor
+final class ReflowedLandingBudget {
+    private var token = 0
+    private var remaining = 0
+    private var top: CGFloat?
+
+    private func follow(_ jump: ReflowedJump) {
+        guard jump.token != token else { return }
+        token = jump.token
+        remaining = 3
+        top = nil
+    }
+
+    func finish(for jump: ReflowedJump) {
+        follow(jump)
+        remaining = 0
+    }
+
+    func spend(for jump: ReflowedJump) -> Bool {
+        follow(jump)
+        guard remaining > 0 else { return false }
+        remaining -= 1
+        return true
+    }
+
+    func seen(_ top: CGFloat, for jump: ReflowedJump) {
+        follow(jump)
+        self.top = top
+    }
+
+    func isSettled(_ jump: ReflowedJump, at line: CGFloat) -> Bool {
+        follow(jump)
+        return top.map { abs($0 - line) < 1 } ?? false
+    }
+}
+
+@MainActor
 @Observable
 final class ReflowedReadingModel {
     let paper: PaperHandle
@@ -52,7 +88,9 @@ final class ReflowedReadingModel {
     @ObservationIgnored private let renderer: PageImageRenderer
     @ObservationIgnored private let events: ReadingEvents
     @ObservationIgnored private let detector = ReferenceMentionDetector()
-    @ObservationIgnored private let anchors = TextAnchorService()
+    @ObservationIgnored private let links = ReferenceLinkAdapter()
+    @ObservationIgnored private let anchors: TextAnchorService
+    @ObservationIgnored let budget = ReflowedLandingBudget()
     @ObservationIgnored private var placed: [String: [ReflowedMark]] = [:]
     @ObservationIgnored private var placedMarks: [HighlightSnapshot]?
     @ObservationIgnored private var placedItems: [Int: [ReflowedItem]] = [:]
@@ -75,8 +113,10 @@ final class ReflowedReadingModel {
         events: ReadingEvents,
         appearance: ReadingAppearance = ReadingAppearance(),
         highlights: ReadingHighlights = ReadingHighlights(),
+        anchors: TextAnchorService = TextAnchorService(),
         cropLimit: Int = 4
     ) {
+        self.anchors = anchors
         self.appearance = appearance
         self.highlights = highlights
         self.cropLimit = cropLimit
@@ -104,7 +144,7 @@ final class ReflowedReadingModel {
     }
 
     func openCrop(_ item: ReflowedItem) {
-        highlights.onCrop(ReadingCrop(kind: item.kind, pageIndex: item.pageIndex, bounds: item.bounds, caption: item.caption, text: item.text))
+        highlights.mediator.send(.cropTapped(ReadingCrop(kind: item.kind, pageIndex: item.pageIndex, bounds: item.bounds, caption: item.caption, text: item.text)))
     }
 
     func requestColumnView(of item: ReflowedItem) {
@@ -138,7 +178,7 @@ final class ReflowedReadingModel {
             var exact: (id: String, mark: ReflowedMark)?
             for item in paragraphs where item.pageIndex == mark.anchor.pageIndex || item.breaks.contains(where: { $0.pageIndex == mark.anchor.pageIndex }) {
                 guard let text = selectableText(of: item), let found = anchors.find(mark.anchor, in: text) else { continue }
-                let drawn = ReflowedMark(id: mark.id, range: NSRange(found.range, in: text), color: mark.color)
+                let drawn = ReflowedMark(id: mark.id, range: NSRange(found.range, in: text), color: mark.color, note: mark.note)
                 if found.exact {
                     exact = (item.id, drawn)
                     break
@@ -241,11 +281,10 @@ final class ReflowedReadingModel {
         let selection = ReadingSelection(source: item.id, anchor: anchor, frame: frame)
         guard highlights.selection != selection else { return }
         highlights.select(selection)
-        events.onSelection(anchor)
     }
 
     func open(_ url: URL) -> Bool {
-        guard let mention = detector.mention(from: url) else { return false }
+        guard case .mentionTapped(let mention) = links.event(for: url) else { return false }
         events.onReferenceMention(mention)
         return true
     }
@@ -317,7 +356,7 @@ final class ReflowedReadingModel {
             reportPosition()
             if let landing, let travel, abs(travel.offset - landing) > travel.screen {
                 self.landing = nil
-                highlights.onLeftLanding()
+                highlights.mediator.send(.leftLanding)
             }
         }
     }
@@ -385,18 +424,6 @@ final class ReflowedReadingModel {
     func reportPosition() {
         guard let position = currentPosition() else { return }
         events.onPositionChange(position)
-    }
-
-    func position(from region: VisibleRegion) -> ReadingPosition {
-        let visible = items[region.pageIndex]?.first { !$0.isPage && $0.bounds.intersects(region.rect) }
-        let anchor = visible.map { anchors.anchor(forStartOf: $0.text, pageIndex: region.pageIndex) }
-        return ReadingPosition(pageIndex: region.pageIndex, anchor: anchor, mode: .reflowed)
-    }
-
-    func highlightRects(for anchor: TextAnchor) -> [PageRect] {
-        (items[anchor.pageIndex] ?? [])
-            .filter { !$0.isPage && anchors.matches(anchor, text: $0.text) }
-            .flatMap { item in item.blocks.map { PageRect(pageIndex: item.pageIndex, rect: $0.bounds) } + item.continuation }
     }
 
     private func item(_ id: String) -> ReflowedItem? {

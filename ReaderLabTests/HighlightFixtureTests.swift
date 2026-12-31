@@ -8,7 +8,7 @@ import Testing
 @MainActor
 struct HighlightFixtureTests {
     private let service = TextAnchorService()
-    private let silent = ReadingEvents(onSelection: { _ in }, onReferenceMention: { _ in }, onPositionChange: { _ in })
+    private let silent = ReadingEvents(onReferenceMention: { _ in }, onPositionChange: { _ in })
 
     private func settle(_ model: ColumnReadingModel) async throws {
         for _ in 0..<2000 where model.stepCount < 1 {

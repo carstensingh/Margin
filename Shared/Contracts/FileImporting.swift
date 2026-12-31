@@ -8,7 +8,6 @@ struct ImportRequest: Sendable, Equatable {
 
 struct ImportResult: Sendable, Equatable {
     var paperID: PaperID
-    var doi: String?
 }
 
 protocol FileImporting: Sendable {
@@ -24,4 +23,5 @@ protocol PaperFileStoring: Sendable {
     func store(_ source: URL, as id: PaperID) throws -> String
     func url(for fileName: String) -> URL
     func delete(fileName: String) throws
+    func byteCount(of fileName: String) -> Int64?
 }

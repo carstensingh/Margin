@@ -1,6 +1,7 @@
 // Checks that the extraction chain routes pages by text layer and orders two-column blocks.
 import CoreGraphics
 import Foundation
+import PDFKit
 import Testing
 @testable import ReaderLab
 
@@ -31,23 +32,44 @@ struct TextExtractionChainTests {
         let textDocument = fixture("01-two-column-ecology")
         let scannedDocument = fixture("05-scanned-medicine")
 
-        #expect(await handler.canHandle(page: 1, of: textDocument))
         let kept = try await handler.extract(page: 1, of: textDocument)
         #expect(kept.source == .pdfKit)
         #expect(await successor.log.pages.isEmpty)
 
         for page in 0..<5 {
-            #expect(await !handler.canHandle(page: page, of: scannedDocument))
             let passed = try await handler.extract(page: page, of: scannedDocument)
             #expect(passed.source == .vision)
         }
         #expect(await successor.log.pages == [0, 1, 2, 3, 4])
     }
 
-    @Test func visionHandlerClaimsOnlyPagesWithoutTextLayer() async {
-        let handler = VisionExtractionHandler(reader: TextExtractionActor(), next: nil)
-        #expect(await handler.canHandle(page: 0, of: fixture("05-scanned-medicine")))
-        #expect(await !handler.canHandle(page: 1, of: fixture("01-two-column-ecology")))
+    @Test func aCropBoxWithAnOffsetOriginKeepsFiguresWhereTheTextIs() async throws {
+        let source = Fixture.url("01-two-column-ecology")
+        let original = try await TextExtractionChain.make().extract(page: 2, of: DocumentHandle(paperID: PaperID(), fileURL: source))
+        let pdf = try #require(PDFDocument(url: source))
+        let page = try #require(pdf.page(at: 2))
+        let media = page.bounds(for: .mediaBox)
+        let shift = CGPoint(x: 30, y: 20)
+        page.setBounds(CGRect(x: shift.x, y: shift.y, width: media.width - shift.x, height: media.height - shift.y), for: .cropBox)
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
+        #expect(pdf.write(to: copy))
+        defer { try? FileManager.default.removeItem(at: copy) }
+        let cropped = try await TextExtractionChain.make().extract(page: 2, of: DocumentHandle(paperID: PaperID(), fileURL: copy))
+        let figure = try #require(original.blocks.first { $0.kind == .figure })
+        let moved = try #require(cropped.blocks.first { $0.kind == .figure })
+        #expect(abs(moved.bounds.minX - (figure.bounds.minX - shift.x)) <= 5)
+        #expect(abs(moved.bounds.minY - (figure.bounds.minY - shift.y)) <= 5)
+        #expect(abs(moved.bounds.width - figure.bounds.width) <= 5)
+        #expect(abs(moved.bounds.height - figure.bounds.height) <= 5)
+    }
+
+    @Test func visionHandlerClaimsOnlyPagesWithoutTextLayer() async throws {
+        let successor = RecordingExtractionHandler()
+        let handler = VisionExtractionHandler(reader: TextExtractionActor(), next: successor)
+        #expect(try await handler.extract(page: 0, of: fixture("05-scanned-medicine")).blocks.isEmpty == false)
+        #expect(await successor.log.pages.isEmpty)
+        _ = try await handler.extract(page: 1, of: fixture("01-two-column-ecology"))
+        #expect(await successor.log.pages == [1])
     }
 
     @Test func scannedFixturePagesAreRecognizedByVision() async throws {

@@ -6,6 +6,65 @@ struct ReflowedMark: Equatable, Sendable {
     var id: HighlightID
     var range: NSRange
     var color: HighlightColor
+    var note: String?
+}
+
+final class ReflowedSelectionView: UIView, UITextSelectionHighlightView {
+    var selectionRects: [UITextSelectionRect] = [] {
+        didSet { setNeedsDisplay() }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        isUserInteractionEnabled = false
+        contentMode = .redraw
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func draw(_ rect: CGRect) {
+        UIColor(ReadingStyle.accentSoft).setFill()
+        for selection in selectionRects {
+            UIBezierPath(rect: selection.rect).fill()
+        }
+    }
+}
+
+final class ReflowedHandleView: UIView, UITextSelectionHandleView {
+    var direction: NSDirectionalRectEdge = .leading {
+        didSet { setNeedsDisplay() }
+    }
+
+    var isVertical = false
+
+    var customShape: UIBezierPath?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        contentMode = .redraw
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    func preferredFrame(for rect: CGRect) -> CGRect {
+        let dot = ReadingStyle.reflowedHandleDot
+        let top = direction == .leading ? rect.minY - dot + 2 : rect.minY
+        return CGRect(x: rect.midX - dot / 2, y: top, width: dot, height: rect.height + dot - 2)
+    }
+
+    override func draw(_ rect: CGRect) {
+        let dot = ReadingStyle.reflowedHandleDot
+        UIColor(ReadingStyle.accent).setFill()
+        UIBezierPath(rect: CGRect(x: bounds.midX - 1, y: 0, width: 2, height: bounds.height)).fill()
+        let top = direction == .leading ? 0 : bounds.height - dot
+        UIBezierPath(ovalIn: CGRect(x: bounds.midX - dot / 2, y: top, width: dot, height: dot)).fill()
+    }
 }
 
 final class ReflowedMarkTextView: UITextView {
@@ -16,6 +75,32 @@ final class ReflowedMarkTextView: UITextView {
     }
 
     private var markLayers: [CAShapeLayer] = []
+    private var stylesSelection = false
+    private var handles: [ReflowedHandleView] = []
+    private weak var selectionView: UIView?
+    private var retired: [UIView] = []
+
+    func styleSelection() {
+        guard !stylesSelection, let display = interactions.compactMap({ $0 as? UITextSelectionDisplayInteraction }).first else { return }
+        stylesSelection = true
+        display.highlightView = ReflowedSelectionView()
+        let lead = ReflowedHandleView()
+        let trail = ReflowedHandleView()
+        trail.direction = .trailing
+        retired = display.handleViews
+        display.handleViews = [lead, trail]
+        handles = [lead, trail]
+        selectionView = display.highlightView
+        showHandles(selectedRange.length > 0)
+    }
+
+    func showHandles(_ shown: Bool) {
+        if let host = retired.compactMap(\.superview).first ?? handles.compactMap(\.superview).first ?? selectionView?.superview {
+            for handle in handles where handle.superview == nil { host.addSubview(handle) }
+        }
+        retired.forEach { $0.removeFromSuperview() }
+        handles.forEach { $0.isHidden = !shown }
+    }
     private var observesStyle = false
     private var markAreas: [(id: HighlightID, rects: [CGRect])] = []
 
@@ -26,6 +111,7 @@ final class ReflowedMarkTextView: UITextView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        styleSelection()
         guard !observesStyle else { return }
         observesStyle = true
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: ReflowedMarkTextView, _: UITraitCollection) in
@@ -191,6 +277,8 @@ struct ReflowedTextView: UIViewRepresentable {
         onAttach(view)
         if !view.attributedText.isEqual(to: text) {
             view.attributedText = text
+            let lift = ReflowedParagraphText.lift(of: text)
+            view.textContainerInset = UIEdgeInsets(top: -lift, left: 0, bottom: lift, right: 0)
         }
         view.marks = marks
         if coordinator.wasActive, !isActive {
@@ -230,6 +318,7 @@ struct ReflowedTextView: UIViewRepresentable {
 
         func report(_ view: UITextView) {
             let range = view.selectedRange
+            (view as? ReflowedMarkTextView)?.showHandles(range.length > 0)
             var frame = CGRect.zero
             if range.length > 0, let marked = view as? ReflowedMarkTextView {
                 let union = marked.lineRects(for: range).reduce(CGRect.null) { $0.union($1) }

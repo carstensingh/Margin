@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 
 struct ReferenceMentionDetector: Sendable {
-    private static let scheme = "margin-reference"
+    private let adapter = ReferenceLinkAdapter()
 
     func mentions(in text: String, pageIndex: Int) -> [(range: Range<String.Index>, mention: ReferenceMention)] {
         let number = #/\d+|[IVXL]+\b/#
@@ -30,36 +30,14 @@ struct ReferenceMentionDetector: Sendable {
             else { continue }
             result[lower..<upper].foregroundColor = ReadingStyle.accent
             result[lower..<upper].underlineStyle = Text.LineStyle(pattern: .solid, color: ReadingStyle.accent.opacity(0.5))
-            result[lower..<upper].link = url(for: mention)
+            result[lower..<upper].link = adapter.link(for: mention)
         }
         return result
     }
 
     func links(in text: String, pageIndex: Int) -> [(range: Range<String.Index>, url: URL)] {
         mentions(in: text, pageIndex: pageIndex).compactMap { found in
-            url(for: found.mention).map { (found.range, $0) }
+            adapter.link(for: found.mention).map { (found.range, $0) }
         }
-    }
-
-    func mention(from url: URL) -> ReferenceMention? {
-        guard
-            url.scheme == Self.scheme,
-            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-            let kind = ReferenceKind(rawValue: components.host ?? ""),
-            let label = components.queryItems?.first(where: { $0.name == "label" })?.value,
-            let page = components.queryItems?.first(where: { $0.name == "page" })?.value.flatMap(Int.init)
-        else { return nil }
-        return ReferenceMention(kind: kind, label: label, pageIndex: page)
-    }
-
-    private func url(for mention: ReferenceMention) -> URL? {
-        var components = URLComponents()
-        components.scheme = Self.scheme
-        components.host = mention.kind.rawValue
-        components.queryItems = [
-            URLQueryItem(name: "label", value: mention.label),
-            URLQueryItem(name: "page", value: String(mention.pageIndex))
-        ]
-        return components.url
     }
 }

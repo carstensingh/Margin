@@ -18,10 +18,8 @@ final class ReadingHighlights {
     private(set) var selection: ReadingSelection?
     private(set) var isScrolling = false
     private(set) var refresh = 0
-    @ObservationIgnored var onTap: (HighlightID) -> Void = { _ in }
-    @ObservationIgnored var onLeftLanding: () -> Void = {}
+    @ObservationIgnored let mediator = ReadingMediator()
     @ObservationIgnored var landings = 0
-    @ObservationIgnored var onCrop: (ReadingCrop) -> Void = { _ in }
     @ObservationIgnored var pendingFocus: PageRect?
 
     func takeFocus(page: Int) -> CGRect? {

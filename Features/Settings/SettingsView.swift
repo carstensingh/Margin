@@ -10,7 +10,7 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: AppStyle.Spacing.x22) {
                 group("Appearance") {
                     choiceRow(.appearance)
                     choiceRow(.readingFont)

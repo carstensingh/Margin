@@ -29,8 +29,6 @@ struct ReferencePopupView: View {
     @State private var steadyOffset: CGSize = .zero
     @State private var drag: CGSize = .zero
 
-    private static let cardWidth: CGFloat = 370
-    private static let imageFill = Color(red: 0xF7 / 255, green: 0xF3 / 255, blue: 0xEC / 255)
 
     private var zoom: CGFloat {
         min(max(steadyZoom * pinch, 1), 6)
@@ -67,10 +65,10 @@ struct ReferencePopupView: View {
                 details
             }
         }
-        .frame(width: Self.cardWidth)
+        .frame(width: ReadingStyle.popupWidth)
         .background(AppStyle.elevated)
-        .clipShape(.rect(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(AppStyle.lineHairline, lineWidth: 1))
+        .clipShape(.rect(cornerRadius: ReadingStyle.popupRadius))
+        .overlay(RoundedRectangle(cornerRadius: ReadingStyle.popupRadius).strokeBorder(AppStyle.lineHairline, lineWidth: 1))
         .shadow(color: .black.opacity(0.25), radius: 16, x: 0, y: 12)
         .accessibilityAddTraits(.isModal)
     }
@@ -111,7 +109,7 @@ struct ReferencePopupView: View {
             .simultaneousGesture(pan(in: proxy.size))
         }
         .frame(height: imageHeight)
-        .background(popup.kind == .equation ? AppStyle.paper : Self.imageFill)
+        .background(popup.kind == .equation ? AppStyle.paper : ReadingStyle.popupImageFill)
         .clipped()
         .overlay(alignment: .topTrailing) { badge }
         .accessibilityElement()

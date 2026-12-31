@@ -11,8 +11,6 @@ actor CrossrefClient: MetadataLookup {
     private let session: URLSession
     private let userAgent: String
     private let adapter: any CrossrefRecordAdapting
-    private let clock = ContinuousClock()
-    private var blockedUntil: ContinuousClock.Instant?
 
     init(
         userAgent: String,
@@ -42,7 +40,6 @@ actor CrossrefClient: MetadataLookup {
         guard DOIPattern.isValid(doi), let url = CrossrefClient.url(for: doi) else {
             throw CrossrefError.invalidDOI
         }
-        try await waitOutRateLimit()
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
@@ -65,14 +62,11 @@ actor CrossrefClient: MetadataLookup {
             return try decode(data, doi: doi)
         case 429:
             let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
-            if let retryAfter, retryAfter > 0 {
-                blockedUntil = clock.now.advanced(by: .seconds(retryAfter))
-            }
             throw CrossrefError.rateLimited(retryAfter: retryAfter)
-        case 500...599:
-            throw CrossrefError.offline
-        default:
+        case 404:
             throw CrossrefError.notFound
+        default:
+            throw CrossrefError.server(status: http.statusCode)
         }
     }
 
@@ -81,25 +75,6 @@ actor CrossrefClient: MetadataLookup {
         allowed.insert(charactersIn: "-._~/")
         guard let path = doi.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
         return URL(string: "https://api.crossref.org/works/\(path)")
-    }
-
-    private func waitOutRateLimit() async throws {
-        guard let blockedUntil else { return }
-        let remaining = clock.now.duration(to: blockedUntil)
-        guard remaining > .zero else {
-            self.blockedUntil = nil
-            return
-        }
-        guard remaining <= .seconds(CrossrefClient.timeout) else {
-            let seconds = TimeInterval(remaining.components.seconds)
-            throw CrossrefError.rateLimited(retryAfter: seconds)
-        }
-        do {
-            try await Task.sleep(for: remaining)
-        } catch {
-            throw CancellationError()
-        }
-        self.blockedUntil = nil
     }
 
     private func decode(_ data: Data, doi: String) throws -> PaperMetadata {

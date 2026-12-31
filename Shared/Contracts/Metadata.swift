@@ -37,6 +37,12 @@ struct CrossrefWork: Sendable, Equatable, Decodable {
     }
 }
 
+struct OpenedDocument: Sendable, Equatable {
+    var handle: DocumentHandle
+    var title: String?
+    var authors: [String]
+}
+
 protocol DOIFinding: Sendable {
     func findDOI(in document: DocumentHandle) async -> String?
 }
@@ -51,7 +57,7 @@ protocol MetadataLookup: Sendable {
 
 protocol MetadataSourceHandler: Sendable {
     var next: (any MetadataSourceHandler)? { get }
-    func fill(_ draft: PaperDraft, document: DocumentHandle, doi: String?) async -> PaperDraft
+    func fill(_ draft: PaperDraft, document: OpenedDocument, doi: String?) async -> PaperDraft
 }
 
 protocol CrossrefRecordAdapting: Sendable {

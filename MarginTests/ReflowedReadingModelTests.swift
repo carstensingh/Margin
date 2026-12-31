@@ -32,7 +32,7 @@ private struct ScriptedPageExtractor: TextExtracting {
 
 @MainActor
 struct ReflowedReadingModelTests {
-    private let silent = ReadingEvents(onSelection: { _ in }, onReferenceMention: { _ in }, onPositionChange: { _ in })
+    private let silent = ReadingEvents(onReferenceMention: { _ in }, onPositionChange: { _ in })
 
     private func scripted(_ pages: [[(BlockKind, String)]]) -> ReflowedReadingModel {
         let paper = PaperHandle(id: PaperID(), fileURL: URL(filePath: "/dev/null"), pageCount: pages.count)
@@ -41,7 +41,7 @@ struct ReflowedReadingModelTests {
 
     private func makeModel() -> ReflowedReadingModel {
         let paper = PaperHandle(id: PaperID(), fileURL: URL(filePath: "/dev/null"), pageCount: 6)
-        let events = ReadingEvents(onSelection: { _ in }, onReferenceMention: { _ in }, onPositionChange: { _ in })
+        let events = ReadingEvents(onReferenceMention: { _ in }, onPositionChange: { _ in })
         return ReflowedReadingModel(paper: paper, extractor: StubPageExtractor(), renderer: PageImageRenderer(), events: events)
     }
 
@@ -196,8 +196,7 @@ struct ReflowedReadingModelTests {
         }
         #expect(model.items[0]?.map(\.text) == ["First paragraph.", "The experimental units 90 mm petri dishes.", "FIGURE 1 A dish."])
         #expect(model.items[1]?.map(\.text) == ["FIGURE 2 Another dish.", "Next paragraph."])
-        let anchor = TextAnchor(quoted: "experimental units 90 mm", before: "", after: "", pageIndex: 0)
-        #expect(model.highlightRects(for: anchor).map(\.pageIndex) == [0, 1])
+        #expect(model.items[0]?[1].continuation.map(\.pageIndex) == [1])
     }
 
     @Test(arguments: [[0, 1, 2], [2, 1, 0], [0, 2, 1], [1, 2, 0]])

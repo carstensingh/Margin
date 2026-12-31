@@ -242,3 +242,19 @@ private actor CountingChain: TextExtracting {
         return try await chain.extract(page: page, of: document)
     }
 }
+
+extension TextCacheFileStore {
+    func contentHashes(for paperID: PaperID) throws -> [String] {
+        try entries(in: root.appendingPathComponent(paperID.rawValue.uuidString, isDirectory: true))
+    }
+
+    func extractorVersions(for paperID: PaperID, contentHash: String) throws -> [String] {
+        let paper = root.appendingPathComponent(paperID.rawValue.uuidString, isDirectory: true)
+        return try entries(in: paper.appendingPathComponent(contentHash, isDirectory: true))
+    }
+
+    private func entries(in folder: URL) throws -> [String] {
+        guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+    }
+}

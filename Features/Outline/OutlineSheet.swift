@@ -56,7 +56,7 @@ struct OutlineSheet: View {
         }
         .frame(height: 52)
         .padding(.top, 21)
-        .padding(.bottom, 4)
+        .padding(.bottom, AppStyle.Spacing.x4)
         .padding(.horizontal, 21)
     }
 
@@ -71,7 +71,7 @@ struct OutlineSheet: View {
                     .font(AppStyle.font(.body))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .padding(.leading, entry.level > 0 ? 20 : 0)
+                    .padding(.leading, entry.level > 0 ? AppStyle.Spacing.x20 : 0)
                 Spacer(minLength: 0)
                 Text(model.pageLabel(entry))
                     .font(AppStyle.font(.subheadline))

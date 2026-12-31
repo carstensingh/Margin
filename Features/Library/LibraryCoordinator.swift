@@ -120,6 +120,7 @@ final class LibraryCoordinator {
     func confirmRemoval(_ pending: PaperRemoval? = nil) async {
         guard let removal = pending ?? removal else { return }
         self.removal = nil
+        await services.lookups.cancel(removal.paper.id)
         do {
             try await services.repositories.papers.delete(removal.paper.id)
             try services.fileStore.delete(fileName: removal.paper.fileName)
@@ -171,14 +172,11 @@ final class LibraryCoordinator {
 
     private func begin(_ url: URL, origin: ImportOrigin) async {
         do {
-            guard PDFImportHandler.accepts(url) else {
-                throw ImportError.unsupported(url.pathExtension)
-            }
             let facts = try services.inspector.facts(at: url)
             if let shelves = try await presetShelves() {
                 _ = try await services.importer.importFile(at: url, to: shelves)
             } else {
-                importSheet = ImportSheetViewModel(url: url, origin: origin, facts: facts, services: services)
+                importSheet = ImportSheetViewModel(url: url, origin: origin, facts: facts, services: services, coordinator: self)
             }
         } catch {
             services.inbox.discard(url)

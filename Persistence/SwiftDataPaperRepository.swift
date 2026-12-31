@@ -71,6 +71,7 @@ actor SwiftDataPaperRepository: PaperRepository {
                 paper.year = year
             }
             paper.metadataSource = metadata.source
+            affectedShelves = paper.shelves.map(\.id)
         case .details(let details):
             let changesOnlyDOI = details.title == paper.title && details.authors == paper.authors
                 && details.journal == paper.journal && details.year == paper.year
@@ -82,6 +83,7 @@ actor SwiftDataPaperRepository: PaperRepository {
             if !changesOnlyDOI {
                 paper.metadataSource = .edited
             }
+            affectedShelves = paper.shelves.map(\.id)
         case .lastOpened(let date):
             paper.lastOpened = date
         case .preferredReadingMode(let mode):

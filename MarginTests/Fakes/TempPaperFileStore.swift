@@ -30,4 +30,8 @@ struct TempPaperFileStore: PaperFileStoring {
     func delete(fileName: String) throws {
         try store.delete(fileName: fileName)
     }
+
+    func byteCount(of fileName: String) -> Int64? {
+        store.byteCount(of: fileName)
+    }
 }

@@ -13,7 +13,7 @@ private final class PositionLog: Sendable {
     }
 
     var events: ReadingEvents {
-        ReadingEvents(onSelection: { _ in }, onReferenceMention: { _ in }, onPositionChange: { [self] position in
+        ReadingEvents(onReferenceMention: { _ in }, onPositionChange: { [self] position in
             last.withLock { $0 = position }
         })
     }

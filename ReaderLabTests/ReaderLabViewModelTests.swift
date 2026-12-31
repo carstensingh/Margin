@@ -36,13 +36,7 @@ private final class EventStrategy: ReadingViewStrategy {
         return AnyReadingView(EmptyView())
     }
 
-    func position(from visibleRegion: VisibleRegion) -> ReadingPosition {
-        ReadingPosition(pageIndex: visibleRegion.pageIndex, anchor: nil, mode: mode)
-    }
-
     func scroll(to position: ReadingPosition) {}
-
-    func highlightRects(for anchor: TextAnchor) -> [PageRect] { [] }
 }
 
 private struct EventStrategyFactory: ReadingViewStrategyFactory {

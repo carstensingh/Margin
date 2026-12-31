@@ -27,6 +27,7 @@ struct ShelfDetailView: View {
                             Button("Remove from shelf", role: .destructive) {
                                 Task { await model.removeFromShelf(paper) }
                             }
+                            .tint(AppStyle.error)
                         }
                         Button("Move") { model.move(paper) }
                             .tint(AppStyle.accent)
@@ -89,8 +90,8 @@ struct ShelfDetailView: View {
                     Text(model.choice.sort.title)
                         .font(AppStyle.font(.subheadline))
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 18, height: 18)
+                        .font(AppStyle.font(.caption).weight(.semibold))
+                        .frame(width: AppStyle.Size.smallIcon, height: AppStyle.Size.smallIcon)
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(AppStyle.accent)

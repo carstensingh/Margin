@@ -8,6 +8,7 @@ protocol BookmarkSectionFinding: Sendable {
 
 struct BookmarkSectionFinder: BookmarkSectionFinding {
     let extractor: any TextExtracting
+    var anchors = TextAnchorService()
     var reach = 6
     private let logger = Logger(subsystem: "com.carstensingh.margin", category: "reader")
 
@@ -25,7 +26,7 @@ struct BookmarkSectionFinder: BookmarkSectionFinding {
             var limit = blocks.count
             if page == bookmark.pageIndex {
                 let anchor = BookmarkPlacement.position(of: bookmark, mode: bookmark.readingMode).anchor
-                let marked = anchor.flatMap { anchor in blocks.firstIndex { TextAnchorService().matches(anchor, text: $0.text) } }
+                let marked = anchor.flatMap { anchor in blocks.firstIndex { anchors.matches(anchor, text: $0.text) } }
                 limit = marked.map { $0 + 1 } ?? 0
             }
             if let heading = blocks.prefix(limit).last(where: { TextAnchorService.isSection($0) }) {

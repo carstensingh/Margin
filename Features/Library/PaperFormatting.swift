@@ -60,8 +60,8 @@ enum PaperFormatting {
         joined(["PDF", fileSize(facts.byteCount), pageCount(facts.pageCount)])
     }
 
-    static func added(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle().day().month(.abbreviated).year().locale(Locale(identifier: "en_GB")))
+    static func added(_ date: Date, locale: Locale = .autoupdatingCurrent) -> String {
+        date.formatted(Date.FormatStyle().day().month(.abbreviated).year().locale(locale))
     }
 
     static func highlightsButton(_ count: Int) -> String {
